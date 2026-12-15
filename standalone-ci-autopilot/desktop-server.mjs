@@ -304,8 +304,16 @@ function isBridgeAuthorized(req, reqUrl, bridge) {
 }
 
 function createSharedRequestHandler({ isMobileBridge = false, bridge = mobileBridge } = {}) {
+  const PUBLIC_ASSET_EXTS = new Set(['.png', '.ico', '.svg', '.jpg']);
+  const isLoopbackRemote = (addr = '') =>
+    addr === '127.0.0.1' || addr === '::1' || addr === '::ffff:127.0.0.1';
+
   return http.createServer(async (req, res) => {
     try {
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('X-Frame-Options', 'DENY');
+      res.setHeader('Referrer-Policy', 'no-referrer');
+
       const reqUrl = new URL(req.url || '/', 'http://127.0.0.1');
       const pathname = reqUrl.pathname;
 
@@ -319,12 +327,12 @@ function createSharedRequestHandler({ isMobileBridge = false, bridge = mobileBri
 
       if (req.method === 'GET' && pathname.startsWith('/assets/')) {
         const safeName = path.basename(pathname);
+        const ext = path.extname(safeName).toLowerCase();
         const assetPath = path.join(ASSETS_DIR, safeName);
-        if (!assetPath.startsWith(ASSETS_DIR) || !fsSync.existsSync(assetPath)) {
+        if (!PUBLIC_ASSET_EXTS.has(ext) || !assetPath.startsWith(ASSETS_DIR) || !fsSync.existsSync(assetPath)) {
           sendJson(res, 404, { error: 'Asset not found' });
           return;
         }
-        const ext = path.extname(safeName).toLowerCase();
         const data = await fs.readFile(assetPath);
         res.writeHead(200, { 'Content-Type': MIME_TYPES[ext] || 'application/octet-stream' });
         res.end(data);
@@ -333,7 +341,10 @@ function createSharedRequestHandler({ isMobileBridge = false, bridge = mobileBri
 
       // Enforce token auth + rate limiting on the LAN/Tunnel Mobile Bridge
       if (isMobileBridge) {
-        const clientIp = String(req.headers['cf-connecting-ip'] || req.socket?.remoteAddress || 'unknown');
+        const remoteAddr = String(req.socket?.remoteAddress || 'unknown');
+        const clientIp = isLoopbackRemote(remoteAddr) && req.headers['cf-connecting-ip']
+          ? String(req.headers['cf-connecting-ip'])
+          : remoteAddr;
         if (isRateLimited(clientIp)) {
           sendJson(res, 429, { error: 'Too many failed auth attempts. Try again in 5 minutes.' });
           return;
@@ -604,8 +615,10 @@ function createSharedRequestHandler({ isMobileBridge = false, bridge = mobileBri
 
       sendJson(res, 404, { error: 'Not found' });
     } catch (err) {
-      log('ERROR', err instanceof Error ? err.message : String(err));
-      sendJson(res, 500, { error: err instanceof Error ? err.message : String(err) });
+      const msg = err instanceof Error ? err.message : String(err);
+      const code = msg === 'Invalid JSON body' || msg === 'Request body too large' ? 400 : 500;
+      log('ERROR', msg);
+      sendJson(res, code, { error: msg });
     }
   });
 }
