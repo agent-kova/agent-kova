@@ -319,6 +319,22 @@
       box-shadow: 0 10px 30px rgba(0,0,0,0.45);
     }
     .hidden { display: none !important; }
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(5, 8, 16, 0.78);
+      display: grid;
+      place-items: center;
+      z-index: 1000;
+    }
+    .modal-card {
+      width: min(520px, 92vw);
+      background: var(--panel);
+      border: 1px solid var(--accent);
+      border-radius: 14px;
+      padding: 22px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
+    }
   </style>
 </head>
 <body>
@@ -347,6 +363,10 @@
       <button class="nav-item" data-tab="tasks" onclick="switchTab('tasks')">
         <span>🤖 Agent Tasks</span>
         <span id="tasksBadge" class="nav-badge">0</span>
+      </button>
+      <button class="nav-item" data-tab="decisions" onclick="switchTab('decisions')">
+        <span>⚖️ Decisions (YES/NO)</span>
+        <span id="decisionsBadge" class="nav-badge">0</span>
       </button>
       <button class="nav-item" data-tab="android" onclick="switchTab('android')">
         <span>📱 Android App</span>
@@ -386,6 +406,25 @@
           <div class="detail-pane" id="taskDetail">
             <div style="color:var(--muted)">Select a task on the left or click "Dispatch to Antigravity + Claude" on any failed run.</div>
           </div>
+        </div>
+      </section>
+
+      <!-- DECISIONS TAB -->
+      <section id="tab-decisions" class="hidden">
+        <div class="section">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+            <div>
+              <strong style="font-size:16px;">⚖️ Phone ↔ Desktop YES / NO Decision Center</strong>
+              <div style="font-size:12px; color:var(--muted);">Approve or reject requests sent from your Android phone, or send YES/NO approval requests to your phone.</div>
+            </div>
+            <button class="sm" onclick="loadDecisions()">↻ Refresh</button>
+          </div>
+          <div style="display:grid; grid-template-columns:1fr 1.6fr auto; gap:8px; margin-bottom:16px;">
+            <input id="customDecTitle" placeholder="Request title (e.g. Deploy fix to stage?)" />
+            <input id="customDecMsg" placeholder="Details / test cases..." />
+            <button class="primary" onclick="sendCustomDecisionToPhone()">📱 Ask Phone (YES/NO)</button>
+          </div>
+          <div id="decisionsList"></div>
         </div>
       </section>
 
@@ -524,11 +563,29 @@
     </main>
   </div>
 
+  <div id="decisionModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+        <span class="pill amber">📱 Decision Request from Android</span>
+        <span id="modalDecTime" style="font-size:11.5px; color:var(--muted);"></span>
+      </div>
+      <h3 id="modalDecTitle" style="font-size:18px; margin-bottom:8px;"></h3>
+      <p id="modalDecMsg" style="font-size:13px; color:var(--muted); line-height:1.5; margin-bottom:14px; white-space:pre-wrap;"></p>
+      <input id="modalDecNote" placeholder="Optional note for Android..." style="margin-bottom:14px;" />
+      <div style="display:flex; gap:10px; justify-content:flex-end;">
+        <button class="danger" onclick="respondModalDecision('no')">❌ NO (Reject)</button>
+        <button class="success" onclick="respondModalDecision('yes')">✅ YES (Approve &amp; Run)</button>
+      </div>
+    </div>
+  </div>
+
   <div id="toast" class="toast"></div>
 
   <script>
-    let state = { statuses: [], tasks: [], targets: [], daemon: { running: false } };
+    let state = { statuses: [], tasks: [], targets: [], decisions: [], daemon: { running: false } };
     let selectedTaskFile = null;
+    let activeModalDecisionId = null;
+    const shownModalIds = new Set();
 
     function esc(s) {
       return String(s ?? '')
@@ -558,10 +615,11 @@
 
     function switchTab(tab) {
       document.querySelectorAll('.nav-item').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
-      ['dashboard', 'tasks', 'android', 'logs', 'settings'].forEach((t) => {
+      ['dashboard', 'tasks', 'decisions', 'android', 'logs', 'settings'].forEach((t) => {
         document.getElementById('tab-' + t).classList.toggle('hidden', t !== tab);
       });
       if (tab === 'tasks') loadTasks();
+      if (tab === 'decisions') loadDecisions();
       if (tab === 'android') loadMobileInfo();
       if (tab === 'settings') loadSettingsAndTargets();
     }
@@ -615,6 +673,7 @@
                 <button class="sm primary" onclick="triggerOne(${idx})">▶ Trigger</button>
                 ${item.run ? `<button class="sm" onclick="rerunOne(${idx})">↻ Retry Failed</button>` : ''}
                 ${item.run ? `<button class="sm success" onclick="dispatchOne(${idx})">🤖 Dispatch to Antigravity + Claude</button>` : ''}
+                ${item.run ? `<button class="sm" onclick="askPhoneForRun(${idx})">📱 Ask Phone (YES/NO)</button>` : ''}
                 ${item.run?.htmlUrl ? `<button class="sm" onclick="window.open('${esc(item.run.htmlUrl)}', '_blank')">↗ GitHub</button>` : ''}
               </div>
             </div>
@@ -949,7 +1008,125 @@
         const msg = JSON.parse(ev.data);
         if (msg.type === 'init') (msg.logs || []).forEach(appendLog);
         if (msg.type === 'log' && msg.entry) appendLog(msg.entry);
+        if (msg.type === 'decision' && msg.decision) {
+          handleDecisionEvent(msg.decision);
+        }
       };
+    }
+
+    function maybeShowDesktopModal(d) {
+      if (d.status !== 'pending' || d.targetDevice !== 'desktop' || shownModalIds.has(d.id)) return;
+      shownModalIds.add(d.id);
+      activeModalDecisionId = d.id;
+      document.getElementById('modalDecTitle').textContent = d.title || 'Decision Required';
+      document.getElementById('modalDecMsg').textContent = d.message || '';
+      document.getElementById('modalDecTime').textContent = new Date(d.createdAt).toLocaleTimeString();
+      document.getElementById('modalDecNote').value = '';
+      document.getElementById('decisionModal').classList.remove('hidden');
+      if ('Notification' in window && Notification.permission === 'granted') {
+        new Notification('CI Autopilot: Android Request', { body: d.title });
+      }
+    }
+
+    function handleDecisionEvent(d) {
+      maybeShowDesktopModal(d);
+      loadDecisions();
+    }
+
+    async function respondModalDecision(choice) {
+      if (!activeModalDecisionId) return;
+      const note = document.getElementById('modalDecNote').value;
+      await api('/api/decisions/respond', {
+        method: 'POST',
+        body: JSON.stringify({ id: activeModalDecisionId, decision: choice, note }),
+      });
+      document.getElementById('decisionModal').classList.add('hidden');
+      showToast(`Responded ${choice.toUpperCase()} to Android request`);
+      activeModalDecisionId = null;
+      loadDecisions();
+      refreshAll();
+    }
+
+    async function respondDecision(id, choice) {
+      await api('/api/decisions/respond', { method: 'POST', body: JSON.stringify({ id, decision: choice }) });
+      if (activeModalDecisionId === id) {
+        document.getElementById('decisionModal').classList.add('hidden');
+        activeModalDecisionId = null;
+      }
+      showToast(`Decision ${choice.toUpperCase()} recorded`);
+      loadDecisions();
+      refreshAll();
+    }
+
+    async function askPhoneForRun(idx) {
+      const item = state.statuses[idx];
+      await api('/api/decisions/request', {
+        method: 'POST',
+        body: JSON.stringify({
+          targetDevice: 'android',
+          actionType: 'dispatch_ai',
+          title: `Approve AI Fix Dispatch: ${item.target.name} #${item.run.runNumber}?`,
+          message: `Status: ${item.status}\nJobs passed: ${item.jobs.passed}/${item.jobs.total}\nFailed jobs: ${(item.jobs.failed || []).join(', ') || 'None'}\n\nTap YES to send failure test cases to Antigravity + Claude Code on Desktop.`,
+          payload: { ...item.target, runId: item.run.id, runNumber: item.run.runNumber, htmlUrl: item.run.htmlUrl },
+        }),
+      });
+      showToast('Sent YES/NO decision request to Android phone!');
+      loadDecisions();
+    }
+
+    async function sendCustomDecisionToPhone() {
+      const title = document.getElementById('customDecTitle').value.trim();
+      const message = document.getElementById('customDecMsg').value.trim();
+      if (!title) return showToast('Enter a request title first');
+      await api('/api/decisions/request', {
+        method: 'POST',
+        body: JSON.stringify({ targetDevice: 'android', actionType: 'custom_approval', title, message }),
+      });
+      document.getElementById('customDecTitle').value = '';
+      document.getElementById('customDecMsg').value = '';
+      showToast('Sent YES/NO request to Android!');
+      loadDecisions();
+    }
+
+    async function loadDecisions() {
+      const data = await api('/api/decisions');
+      state.decisions = data.decisions || [];
+      const pending = state.decisions.filter((d) => d.status === 'pending');
+      document.getElementById('decisionsBadge').textContent = pending.length;
+      pending.forEach(maybeShowDesktopModal);
+
+      const listEl = document.getElementById('decisionsList');
+      if (!state.decisions.length) {
+        listEl.innerHTML = '<div style="color:var(--muted); font-size:13px;">No YES/NO decision requests yet.</div>';
+        return;
+      }
+      listEl.innerHTML = state.decisions
+        .map((d) => {
+          const pillCls = d.status === 'approved' ? 'green' : d.status === 'rejected' ? 'red' : 'amber';
+          return `
+            <div class="card" style="margin-bottom:10px;">
+              <div class="card-head">
+                <div>
+                  <div class="card-title">${esc(d.title)}</div>
+                  <div class="card-sub">${esc(d.source)} → ${esc(d.targetDevice)} · ${esc(d.actionType)} · ${new Date(d.createdAt).toLocaleString()}</div>
+                </div>
+                <span class="pill ${pillCls}">${esc(d.status.toUpperCase())}</span>
+              </div>
+              ${d.message ? `<div style="font-size:12.5px; color:var(--muted); white-space:pre-wrap;">${esc(d.message)}</div>` : ''}
+              ${d.note ? `<div style="font-size:12px;">Note: ${esc(d.note)}</div>` : ''}
+              ${d.executionResult ? `<pre style="max-height:110px;">${esc(JSON.stringify(d.executionResult, null, 2))}</pre>` : ''}
+              ${
+                d.status === 'pending'
+                  ? `<div class="card-actions">
+                      <button class="sm success" onclick="respondDecision('${esc(d.id)}', 'yes')">✅ YES (Approve)</button>
+                      <button class="sm danger" onclick="respondDecision('${esc(d.id)}', 'no')">❌ NO (Reject)</button>
+                    </div>`
+                  : ''
+              }
+            </div>
+          `;
+        })
+        .join('');
     }
 
     async function loadMobileInfo() {
@@ -1004,9 +1181,10 @@
     }
 
     refreshAll();
+    loadDecisions().catch(() => {});
     loadMobileInfo().catch(() => {});
     initEvents();
-    setInterval(refreshAll, 30000);
+    setInterval(() => { refreshAll(); loadDecisions().catch(() => {}); }, 30000);
   </script>
 </body>
 </html>

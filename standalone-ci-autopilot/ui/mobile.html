@@ -27,7 +27,7 @@
       font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
       background: var(--bg);
       color: var(--text);
-      padding-bottom: 76px;
+      padding-bottom: 80px;
     }
     header {
       position: sticky;
@@ -74,9 +74,10 @@
       font-weight: 700;
       border: 1px solid var(--border);
     }
-    .pill.SUCCESS { color: #34d399; background: rgba(16,185,129,0.15); border-color: rgba(16,185,129,0.4); }
+    .pill.SUCCESS, .pill.approved { color: #34d399; background: rgba(16,185,129,0.15); border-color: rgba(16,185,129,0.4); }
     .pill.RUNNING { color: #60a5fa; background: rgba(59,130,246,0.15); border-color: rgba(59,130,246,0.4); }
-    .pill.FAILURE, .pill.ERROR { color: #f87171; background: rgba(239,68,68,0.15); border-color: rgba(239,68,68,0.4); }
+    .pill.FAILURE, .pill.ERROR, .pill.rejected { color: #f87171; background: rgba(239,68,68,0.15); border-color: rgba(239,68,68,0.4); }
+    .pill.pending { color: #fbbf24; background: rgba(245,158,11,0.15); border-color: rgba(245,158,11,0.4); }
     .sub { font-size: 11.5px; color: var(--muted); word-break: break-all; }
     .prog { height: 6px; background: var(--panel-2); border-radius: 999px; overflow: hidden; }
     .prog-bar { height: 100%; background: var(--green); }
@@ -95,6 +96,17 @@
     }
     button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
     button.success { background: rgba(16,185,129,0.16); border-color: rgba(16,185,129,0.45); color: #6ee7b7; }
+    button.danger { background: rgba(239,68,68,0.16); border-color: rgba(239,68,68,0.45); color: #fca5a5; }
+    input, select, textarea {
+      width: 100%;
+      background: #080b12;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px;
+      font-size: 13px;
+      font-family: inherit;
+    }
     .bottom-nav {
       position: fixed;
       bottom: 0;
@@ -103,15 +115,15 @@
       background: var(--panel);
       border-top: 1px solid var(--border);
       display: grid;
-      grid-template-columns: repeat(3, 1fr);
+      grid-template-columns: repeat(4, 1fr);
       padding: 8px 6px;
-      gap: 6px;
+      gap: 4px;
     }
-    .bottom-nav button { background: transparent; border: none; color: var(--muted); padding: 8px 4px; }
+    .bottom-nav button { background: transparent; border: none; color: var(--muted); padding: 8px 4px; font-size: 11.5px; }
     .bottom-nav button.active { color: #a5b4fc; background: rgba(99,102,241,0.15); border-radius: 8px; }
     .toast {
       position: fixed;
-      bottom: 72px;
+      bottom: 74px;
       left: 16px;
       right: 16px;
       background: #1e293b;
@@ -121,9 +133,12 @@
       font-size: 13px;
       display: none;
       text-align: center;
+      z-index: 30;
     }
     .hidden { display: none; }
     .chip { display: inline-block; font-size: 11px; padding: 3px 7px; border-radius: 6px; margin: 2px; background: rgba(239,68,68,0.14); color: #fca5a5; }
+    .yesno-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 4px; }
+    .yesno-grid button { padding: 12px; font-size: 14px; }
   </style>
 </head>
 <body>
@@ -152,18 +167,36 @@
     <div id="mobileTasks"></div>
   </div>
 
+  <div class="container hidden" id="view-decisions">
+    <div class="card">
+      <strong>Send YES/NO Decision Request to Desktop</strong>
+      <div class="sub">Desktop App immediately pops up a YES/NO modal and executes if approved.</div>
+      <select id="reqActionType">
+        <option value="custom_approval">Custom Approval Prompt</option>
+        <option value="trigger_workflow">Approve Triggering All Workflows</option>
+        <option value="daemon_start">Approve Starting 24/7 Daemon</option>
+      </select>
+      <input id="reqTitle" placeholder="Request title (e.g. Run stage regression now?)" />
+      <textarea id="reqMsg" rows="2" placeholder="Details / notes for Desktop..."></textarea>
+      <button class="primary" onclick="sendDecisionToDesktop()">📤 Send Request to Desktop (YES / NO)</button>
+    </div>
+    <div id="mobileDecisions"></div>
+  </div>
+
   <div class="container hidden" id="view-actions">
     <div class="card">
       <strong>Quick Remote Controls</strong>
-      <div class="sub">Connected directly to your Desktop Antigravity & Claude Code agent.</div>
-      <button class="primary" onclick="triggerAll()">▶ Trigger All 7 Workflows</button>
-      <button class="success" onclick="toggleDaemon()">⚡ Toggle 24/7 Auto-Heal Daemon</button>
+      <div class="sub">Connected directly to your Desktop Antigravity &amp; Claude Code agent.</div>
+      <button class="primary" onclick="triggerAll()">▶ Trigger All Workflows Now</button>
+      <button class="success" onclick="askDesktopTriggerAll()">⚖️ Ask Desktop YES/NO Before Triggering All</button>
+      <button onclick="toggleDaemon()">⚡ Toggle 24/7 Auto-Heal Daemon</button>
     </div>
   </div>
 
   <div class="bottom-nav">
     <button id="nav-ci" class="active" onclick="setTab('ci')">📊 Status</button>
-    <button id="nav-tasks" onclick="setTab('tasks')">🤖 Desktop Tasks</button>
+    <button id="nav-tasks" onclick="setTab('tasks')">🤖 Tasks</button>
+    <button id="nav-decisions" onclick="setTab('decisions')">⚖️ Decisions <span id="mDecBadge"></span></button>
     <button id="nav-actions" onclick="setTab('actions')">⚡ Controls</button>
   </div>
 
@@ -202,18 +235,20 @@
 
     let statuses = [];
     let daemon = { running: false };
+    const alertedIds = new Set();
 
     function setTab(tab) {
-      ['ci', 'tasks', 'actions'].forEach((t) => {
+      ['ci', 'tasks', 'decisions', 'actions'].forEach((t) => {
         document.getElementById('view-' + t).classList.toggle('hidden', t !== tab);
         document.getElementById('nav-' + t).classList.toggle('active', t === tab);
       });
       if (tab === 'tasks') loadTasks();
+      if (tab === 'decisions') loadDecisions();
     }
 
     async function loadAll() {
       try {
-        const st = await api('/api/status');
+        const [st] = await Promise.all([api('/api/status'), loadDecisions()]);
         statuses = st.statuses || [];
         daemon = st.daemon || { running: false };
         document.getElementById('mTotal').textContent = statuses.length;
@@ -227,7 +262,7 @@
         document.getElementById('mobileCards').innerHTML = statuses
           .map((item, idx) => {
             const t = item.target;
-            const j = item.jobs || { total: 0, passed: 0, failed: [], running: [] };
+            const j = item.jobs || { total: 0, passed: 0, failed: [] };
             const pct = j.total ? Math.round((j.passed / j.total) * 100) : 0;
             return `
               <div class="card">
@@ -245,6 +280,7 @@
                   <button class="primary" onclick="triggerOne(${idx})">▶ Trigger</button>
                   ${item.run ? `<button onclick="rerunOne(${idx})">↻ Retry</button>` : ''}
                   ${item.run ? `<button class="success" onclick="dispatchOne(${idx})">🤖 Send to Desktop AI</button>` : ''}
+                  ${item.run ? `<button onclick="askDesktopForRun(${idx})">⚖️ Ask Desktop YES/NO</button>` : ''}
                 </div>
               </div>
             `;
@@ -278,6 +314,112 @@
       } catch (err) {
         toast('Error: ' + err.message);
       }
+    }
+
+    async function loadDecisions() {
+      try {
+        const d = await api('/api/decisions');
+        const list = d.decisions || [];
+        const pending = list.filter((x) => x.status === 'pending');
+        document.getElementById('mDecBadge').textContent = pending.length ? `(${pending.length})` : '';
+
+        for (const item of pending) {
+          if (item.targetDevice === 'android' && !alertedIds.has(item.id)) {
+            alertedIds.add(item.id);
+            if (window.AndroidBridge && typeof window.AndroidBridge.showDecisionPopup === 'function') {
+              window.AndroidBridge.showDecisionPopup(item.id, item.title || 'Decision Required', item.message || '');
+            }
+          }
+        }
+
+        document.getElementById('mobileDecisions').innerHTML = list.length
+          ? list
+              .map(
+                (item) => `
+              <div class="card">
+                <div class="row">
+                  <strong>${esc(item.title)}</strong>
+                  <span class="pill ${esc(item.status)}">${esc(item.status.toUpperCase())}</span>
+                </div>
+                <div class="sub">${esc(item.source)} → ${esc(item.targetDevice)} · ${esc(item.actionType)}</div>
+                ${item.message ? `<div class="sub" style="white-space:pre-wrap; color:var(--text);">${esc(item.message)}</div>` : ''}
+                ${
+                  item.status === 'pending'
+                    ? `<div class="yesno-grid">
+                        <button class="success" onclick="respondDecision('${esc(item.id)}', 'yes')">✅ YES</button>
+                        <button class="danger" onclick="respondDecision('${esc(item.id)}', 'no')">❌ NO</button>
+                      </div>`
+                    : ''
+                }
+              </div>
+            `,
+              )
+              .join('')
+          : '<div class="card"><div class="sub">No decision requests yet.</div></div>';
+      } catch (err) {
+        // ignore transient poll error
+      }
+    }
+
+    window.onAndroidDecisionResult = async function (id, choice) {
+      await respondDecision(id, choice);
+    };
+
+    async function respondDecision(id, choice) {
+      await api('/api/decisions/respond', {
+        method: 'POST',
+        body: JSON.stringify({ id, decision: choice }),
+      });
+      toast(`Sent ${choice.toUpperCase()} to Desktop!`);
+      loadDecisions();
+      loadAll();
+    }
+
+    async function sendDecisionToDesktop() {
+      const actionType = document.getElementById('reqActionType').value;
+      const title = document.getElementById('reqTitle').value.trim() || 'Approval Request from Phone';
+      const message = document.getElementById('reqMsg').value.trim();
+      await api('/api/decisions/request', {
+        method: 'POST',
+        body: JSON.stringify({
+          actionType,
+          title,
+          message,
+          payload: actionType === 'trigger_workflow' ? { all: true } : {},
+        }),
+      });
+      document.getElementById('reqTitle').value = '';
+      document.getElementById('reqMsg').value = '';
+      toast('Decision request sent to Desktop App!');
+      loadDecisions();
+    }
+
+    async function askDesktopForRun(idx) {
+      const item = statuses[idx];
+      await api('/api/decisions/request', {
+        method: 'POST',
+        body: JSON.stringify({
+          actionType: 'dispatch_ai',
+          title: `Phone Request: Send ${item.target.name} #${item.run.runNumber} to Antigravity + Claude Code?`,
+          message: `Requested from Android.\nStatus: ${item.status}\nJobs: ${item.jobs.passed}/${item.jobs.total}`,
+          payload: { ...item.target, runId: item.run.id, runNumber: item.run.runNumber, htmlUrl: item.run.htmlUrl },
+        }),
+      });
+      toast('Asked Desktop for YES/NO approval!');
+      loadDecisions();
+    }
+
+    async function askDesktopTriggerAll() {
+      await api('/api/decisions/request', {
+        method: 'POST',
+        body: JSON.stringify({
+          actionType: 'trigger_workflow',
+          title: 'Phone Request: Trigger All Monitored Workflows?',
+          message: 'Tap YES on Desktop to trigger all CI workflows.',
+          payload: { all: true },
+        }),
+      });
+      toast('Asked Desktop YES/NO!');
     }
 
     async function triggerOne(idx) {
@@ -320,7 +462,7 @@
     }
 
     loadAll();
-    setInterval(loadAll, 25000);
+    setInterval(loadAll, 10000);
   </script>
 </body>
 </html>

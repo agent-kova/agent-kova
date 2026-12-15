@@ -6,4 +6,5 @@ dist/
 workspace-repo/
 tasks/
 .edge-app-profile/
+decisions/
 *.log

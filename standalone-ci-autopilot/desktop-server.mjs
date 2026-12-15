@@ -16,18 +16,21 @@ import QRCode from 'qrcode';
 import {
   APP_DIR,
   captureFailedLogs,
+  createDecisionRequest,
   daemonManager,
   dispatchRepair,
   fetchLatestRun,
   getAllStatuses,
   getLogs,
   getSettingsSafe,
+  listDecisions,
   listTasks,
   loadTargets,
   log,
   logEmitter,
   processRun,
   rerunFailedJobs,
+  respondToDecision,
   saveTargets,
   triggerWorkflowRun,
   updateEnvSettings,
@@ -275,8 +278,15 @@ function createSharedRequestHandler({ isMobileBridge = false, bridge = mobileBri
         const onLog = (entry) => {
           res.write(`data: ${JSON.stringify({ type: 'log', entry })}\n\n`);
         };
+        const onDecision = (ev) => {
+          res.write(`data: ${JSON.stringify({ type: 'decision', ...ev })}\n\n`);
+        };
         logEmitter.on('log', onLog);
-        req.on('close', () => logEmitter.off('log', onLog));
+        logEmitter.on('decision', onDecision);
+        req.on('close', () => {
+          logEmitter.off('log', onLog);
+          logEmitter.off('decision', onDecision);
+        });
         return;
       }
 
@@ -355,6 +365,37 @@ function createSharedRequestHandler({ isMobileBridge = false, bridge = mobileBri
       if (req.method === 'GET' && pathname === '/api/tasks') {
         const tasks = await listTasks();
         sendJson(res, 200, { tasks });
+        return;
+      }
+
+      if (req.method === 'GET' && pathname === '/api/decisions') {
+        const decisions = await listDecisions();
+        sendJson(res, 200, { decisions });
+        return;
+      }
+
+      if (req.method === 'POST' && pathname === '/api/decisions/request') {
+        const body = await readJsonBody(req);
+        const created = await createDecisionRequest({
+          source: isMobileBridge ? 'android' : (body.source || 'desktop'),
+          targetDevice: isMobileBridge ? 'desktop' : (body.targetDevice || 'android'),
+          actionType: body.actionType || 'custom_approval',
+          title: body.title || 'Approval Required',
+          message: body.message || '',
+          payload: body.payload || {},
+        });
+        sendJson(res, 200, { ok: true, decision: created });
+        return;
+      }
+
+      if (req.method === 'POST' && pathname === '/api/decisions/respond') {
+        const body = await readJsonBody(req);
+        const updated = await respondToDecision(body.id, {
+          decision: body.decision,
+          note: body.note || '',
+          responder: isMobileBridge ? 'android' : (body.responder || 'desktop'),
+        });
+        sendJson(res, 200, { ok: true, decision: updated });
         return;
       }
 

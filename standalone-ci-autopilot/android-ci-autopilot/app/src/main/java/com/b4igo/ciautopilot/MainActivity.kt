@@ -5,6 +5,7 @@ import android.content.Context
 import android.net.Uri
 import android.os.Bundle
 import android.view.View
+import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -12,7 +13,9 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import org.json.JSONObject
 
 class MainActivity : AppCompatActivity() {
 
@@ -23,6 +26,30 @@ class MainActivity : AppCompatActivity() {
     private lateinit var webView: WebView
 
     private val prefs by lazy { getSharedPreferences("ci_autopilot_prefs", Context.MODE_PRIVATE) }
+
+    inner class NativeAndroidBridge {
+        @JavascriptInterface
+        fun showDecisionPopup(id: String, title: String, message: String) {
+            runOnUiThread {
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle(title)
+                    .setMessage(message)
+                    .setCancelable(false)
+                    .setPositiveButton("YES (Approve)") { _, _ ->
+                        sendDecisionResult(id, "yes")
+                    }
+                    .setNegativeButton("NO (Reject)") { _, _ ->
+                        sendDecisionResult(id, "no")
+                    }
+                    .show()
+            }
+        }
+    }
+
+    private fun sendDecisionResult(id: String, choice: String) {
+        val js = "window.onAndroidDecisionResult && window.onAndroidDecisionResult(${JSONObject.quote(id)}, ${JSONObject.quote(choice)});"
+        webView.evaluateJavascript(js, null)
+    }
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -37,6 +64,7 @@ class MainActivity : AppCompatActivity() {
 
         webView.settings.javaScriptEnabled = true
         webView.settings.domStorageEnabled = true
+        webView.addJavascriptInterface(NativeAndroidBridge(), "AndroidBridge")
         webView.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 return false

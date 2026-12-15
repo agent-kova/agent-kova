@@ -17,6 +17,7 @@ export const APP_DIR = path.dirname(fileURLToPath(import.meta.url));
 export const ENV_PATH = path.join(APP_DIR, '.env');
 export const TARGETS_PATH = path.join(APP_DIR, 'targets.json');
 export const TASKS_DIR = path.join(APP_DIR, 'tasks');
+export const DECISIONS_DIR = path.join(APP_DIR, 'decisions');
 
 export const logEmitter = new EventEmitter();
 const LOG_BUFFER = [];
@@ -942,6 +943,147 @@ export async function listTasks() {
     }
   }
   return tasks;
+}
+
+// =========================================================================
+// Bidirectional YES / NO Decision Engine (Phone <-> Desktop)
+// =========================================================================
+export async function listDecisions() {
+  const exists = await fs.access(DECISIONS_DIR).then(() => true).catch(() => false);
+  if (!exists) return [];
+  const files = (await fs.readdir(DECISIONS_DIR)).filter((f) => f.endsWith('.json')).sort().reverse();
+  const items = [];
+  for (const file of files) {
+    try {
+      items.push(JSON.parse(await fs.readFile(path.join(DECISIONS_DIR, file), 'utf8')));
+    } catch {
+      // ignore corrupt
+    }
+  }
+  return items;
+}
+
+export async function createDecisionRequest({
+  source = 'desktop',
+  targetDevice = 'android',
+  actionType = 'dispatch_ai',
+  title = 'Approval Required',
+  message = '',
+  payload = {},
+} = {}) {
+  await fs.mkdir(DECISIONS_DIR, { recursive: true });
+  const id = `dec-${Date.now()}-${Math.random().toString(16).slice(2, 6)}`;
+  const record = {
+    id,
+    source,
+    targetDevice,
+    actionType,
+    title: String(title || 'Approval Required').slice(0, 140),
+    message: String(message || '').slice(0, 1000),
+    payload,
+    status: 'pending',
+    decision: null,
+    note: '',
+    createdAt: new Date().toISOString(),
+    respondedAt: null,
+    executionResult: null,
+  };
+  await fs.writeFile(path.join(DECISIONS_DIR, `${id}.json`), JSON.stringify(record, null, 2), 'utf8');
+  log('ALERT', `Decision Request (${source} -> ${targetDevice}): ${record.title} [${id}]`);
+  logEmitter.emit('decision', { type: 'created', decision: record });
+  return record;
+}
+
+export async function respondToDecision(id, { decision, note = '', responder = 'user' } = {}) {
+  if (!/^dec-[a-z0-9-]+$/i.test(String(id || ''))) {
+    throw new Error('Invalid decision ID');
+  }
+  const normalized = String(decision || '').trim().toLowerCase();
+  if (normalized !== 'yes' && normalized !== 'no') {
+    throw new Error('Decision must be "yes" or "no"');
+  }
+  const filePath = path.join(DECISIONS_DIR, `${id}.json`);
+  if (!fsSync.existsSync(filePath)) {
+    throw new Error(`Decision not found: ${id}`);
+  }
+  const record = JSON.parse(await fs.readFile(filePath, 'utf8'));
+  if (record.status !== 'pending') {
+    return record;
+  }
+
+  record.status = normalized === 'yes' ? 'approved' : 'rejected';
+  record.decision = normalized;
+  record.note = String(note || '').slice(0, 500);
+  record.responder = responder;
+  record.respondedAt = new Date().toISOString();
+
+  if (normalized === 'yes') {
+    try {
+      record.executionResult = await executeApprovedDecision(record);
+    } catch (err) {
+      record.executionResult = { error: err instanceof Error ? err.message : String(err) };
+      log('ERROR', `Approved decision ${id} execution failed: ${record.executionResult.error}`);
+    }
+  } else {
+    record.executionResult = { skipped: true, reason: 'Rejected (NO)' };
+  }
+
+  await fs.writeFile(filePath, JSON.stringify(record, null, 2), 'utf8');
+  log('ALERT', `Decision ${id} -> ${normalized.toUpperCase()} by ${responder} (${record.title})`);
+  logEmitter.emit('decision', { type: 'updated', decision: record });
+  return record;
+}
+
+async function executeApprovedDecision(record) {
+  const p = record.payload || {};
+  const targets = loadTargets();
+  const findTarget = () =>
+    targets.find(
+      (t) =>
+        t.repoSlug === p.repoSlug &&
+        t.workflowFile === p.workflowFile &&
+        t.branch === p.branch,
+    );
+
+  if (record.actionType === 'dispatch_ai') {
+    const target = findTarget();
+    if (!target) throw new Error('Target not found for dispatch_ai');
+    const run = p.runId
+      ? { id: p.runId, run_number: p.runNumber || p.runId, html_url: p.htmlUrl || '' }
+      : await fetchLatestRun(target);
+    if (!run) throw new Error('No workflow run found');
+    const logs = await captureFailedLogs(target, run.id);
+    const saved = await dispatchRepair(target, run, logs, { skipCloneIfQueuedOnly: true });
+    return { dispatched: true, taskFile: saved?.fileName || null };
+  }
+
+  if (record.actionType === 'trigger_workflow') {
+    const selected = p.all ? targets : [findTarget()].filter(Boolean);
+    if (!selected.length) throw new Error('Target not found for trigger_workflow');
+    const runs = [];
+    for (const t of selected) {
+      const r = await triggerWorkflowRun(t);
+      runs.push({ workflow: t.workflowFile, runNumber: r?.run_number || null });
+    }
+    return { triggered: true, runs };
+  }
+
+  if (record.actionType === 'rerun_failed') {
+    const target = findTarget();
+    if (!target || !p.runId) throw new Error('Target or runId missing for rerun_failed');
+    await rerunFailedJobs(target, p.runId);
+    return { retried: true, runId: p.runId };
+  }
+
+  if (record.actionType === 'daemon_start') {
+    return { daemon: daemonManager.start() };
+  }
+
+  if (record.actionType === 'daemon_stop') {
+    return { daemon: daemonManager.stop() };
+  }
+
+  return { acknowledged: true, actionType: record.actionType };
 }
 
 export async function processRun(target, run, flakyRetriesLeft = getConfig().maxFlakyRetries) {
