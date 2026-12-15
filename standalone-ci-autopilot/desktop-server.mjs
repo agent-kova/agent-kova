@@ -133,10 +133,13 @@ const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
 };
 
-// Mobile LAN Bridge Manager
+// Mobile LAN + HTTPS Tunnel Bridge Manager
 class MobileBridgeManager {
   constructor() {
     this.server = null;
+    this.tunnelProc = null;
+    this.tunnelUrl = '';
+    this.tunnelError = '';
     this.running = false;
     this.port = MOBILE_PORT;
     this.token = getOrCreatePairToken();
@@ -145,18 +148,24 @@ class MobileBridgeManager {
   getInfo() {
     const ips = getLanIpv4Addresses();
     const primaryIp = ips[0]?.address || '127.0.0.1';
-    const pairUrl = `http://${primaryIp}:${this.port}/mobile?token=${this.token}`;
-    const apkUrl = `http://${primaryIp}:${this.port}/download/apk?token=${this.token}`;
+    const lanBase = `http://${primaryIp}:${this.port}`;
+    const activeBase = this.tunnelUrl || lanBase;
+    const pairUrl = `${activeBase}/mobile?token=${this.token}`;
+    const apkUrl = `${activeBase}/download/apk?token=${this.token}`;
     const hasApk = fsSync.existsSync(path.join(ASSETS_DIR, 'CI-Autopilot.apk'));
     return {
       running: this.running,
       port: this.port,
       token: this.token,
       ips,
+      tunnelUrl: this.tunnelUrl,
+      tunnelError: this.tunnelError,
+      lanBaseUrl: lanBase,
+      lanPairUrl: `${lanBase}/mobile?token=${this.token}`,
       pairUrl,
       apkUrl,
       hasApk,
-      baseUrl: `http://${primaryIp}:${this.port}`,
+      baseUrl: activeBase,
     };
   }
 
@@ -166,26 +175,86 @@ class MobileBridgeManager {
     return this.getInfo();
   }
 
-  async start() {
-    if (this.running) return this.getInfo();
-    this.server = createSharedRequestHandler({ isMobileBridge: true, bridge: this });
-    await new Promise((resolve, reject) => {
-      this.server.once('error', reject);
-      this.server.listen(this.port, '0.0.0.0', () => {
-        this.running = true;
-        log('INFO', `Android Mobile Bridge listening on ${this.getInfo().baseUrl}`);
-        resolve();
+  _startTunnel() {
+    if (this.tunnelProc) return Promise.resolve(this.tunnelUrl);
+    const localBin = path.join(APP_DIR, 'bin', process.platform === 'win32' ? 'cloudflared.exe' : 'cloudflared');
+    const exe = fsSync.existsSync(localBin) ? localBin : 'cloudflared';
+    this.tunnelUrl = '';
+    this.tunnelError = '';
+
+    return new Promise((resolve) => {
+      let settled = false;
+      const done = (val) => {
+        if (!settled) {
+          settled = true;
+          resolve(val);
+        }
+      };
+
+      const proc = spawn(
+        exe,
+        ['tunnel', '--url', `http://127.0.0.1:${this.port}`, '--no-autoupdate'],
+        { stdio: ['ignore', 'pipe', 'pipe'] },
+      );
+      this.tunnelProc = proc;
+
+      const onOutput = (chunk) => {
+        const text = chunk.toString();
+        const match = text.match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com/i);
+        if (match && !this.tunnelUrl) {
+          this.tunnelUrl = match[0];
+          log('INFO', `Android HTTPS Tunnel live: ${this.tunnelUrl}`);
+          done(this.tunnelUrl);
+        }
+      };
+
+      proc.stdout?.on('data', onOutput);
+      proc.stderr?.on('data', onOutput);
+      proc.on('error', (err) => {
+        this.tunnelError = err.message;
+        log('WARN', `Cloudflared tunnel unavailable: ${err.message}`);
+        this.tunnelProc = null;
+        done('');
       });
+      proc.on('exit', () => {
+        this.tunnelProc = null;
+      });
+
+      setTimeout(() => done(this.tunnelUrl), 12000);
     });
+  }
+
+  async start() {
+    if (!this.running) {
+      this.server = createSharedRequestHandler({ isMobileBridge: true, bridge: this });
+      await new Promise((resolve, reject) => {
+        this.server.once('error', reject);
+        this.server.listen(this.port, '0.0.0.0', () => {
+          this.running = true;
+          log('INFO', `Android Mobile Bridge listening on http://0.0.0.0:${this.port}`);
+          resolve();
+        });
+      });
+    }
+    await this._startTunnel();
     return this.getInfo();
   }
 
   async stop() {
+    if (this.tunnelProc) {
+      try {
+        this.tunnelProc.kill();
+      } catch {
+        // ignore
+      }
+      this.tunnelProc = null;
+      this.tunnelUrl = '';
+    }
     if (!this.running || !this.server) return this.getInfo();
     await new Promise((resolve) => this.server.close(() => resolve()));
     this.server = null;
     this.running = false;
-    log('INFO', 'Android Mobile Bridge stopped.');
+    log('INFO', 'Android Mobile Bridge & HTTPS Tunnel stopped.');
     return this.getInfo();
   }
 }

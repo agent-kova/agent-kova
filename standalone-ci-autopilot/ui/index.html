@@ -450,10 +450,17 @@
             </div>
             <div style="display:flex; flex-direction:column; gap:12px;">
               <div>
-                <label>Pairing URL (Scan QR or open in Android Chrome)</label>
+                <label>Pairing URL (HTTPS Tunnel — works on Wi-Fi &amp; 5G, bypasses Firewall)</label>
                 <div style="display:flex; gap:8px;">
                   <input id="mobilePairUrl" readonly />
                   <button class="primary" onclick="copyMobileUrl()">Copy URL</button>
+                </div>
+              </div>
+              <div>
+                <label>Server Base URL (paste into Android APK "Server URL" field)</label>
+                <div style="display:flex; gap:8px;">
+                  <input id="mobileBaseUrl" readonly />
+                  <button onclick="copyBaseUrl()">Copy Server</button>
                 </div>
               </div>
               <div>
@@ -770,6 +777,7 @@
 
     function renderMobileInfo(info) {
       document.getElementById('mobilePairUrl').value = info.pairUrl || '';
+      document.getElementById('mobileBaseUrl').value = info.baseUrl || '';
       document.getElementById('mobileApkUrl').value = info.apkUrl || '';
       document.getElementById('mobilePairToken').value = info.token || '';
       document.getElementById('mobileQrImg').src = '/api/mobile/qr.svg?t=' + Date.now();
@@ -778,7 +786,7 @@
       const badge = document.getElementById('mobileBadge');
       if (info.running) {
         pill.className = 'pill green';
-        pill.innerHTML = `<span class="dot pulse"></span>Bridge: ON (${esc(info.baseUrl)})`;
+        pill.innerHTML = `<span class="dot pulse"></span>${info.tunnelUrl ? 'HTTPS Tunnel LIVE' : 'LAN Bridge ON'} (${esc(info.baseUrl)})`;
         btn.className = 'danger';
         btn.textContent = 'Stop Android Bridge';
         badge.textContent = 'ON';
@@ -812,6 +820,11 @@
     async function copyMobileUrl() {
       await navigator.clipboard.writeText(document.getElementById('mobilePairUrl').value);
       showToast('Copied Android pairing URL!');
+    }
+
+    async function copyBaseUrl() {
+      await navigator.clipboard.writeText(document.getElementById('mobileBaseUrl').value);
+      showToast('Copied Server URL!');
     }
 
     refreshAll();
@@ -929,6 +942,7 @@
 
     function renderMobileInfo(info) {
       document.getElementById('mobilePairUrl').value = info.pairUrl || '';
+      document.getElementById('mobileBaseUrl').value = info.baseUrl || '';
       document.getElementById('mobileApkUrl').value = info.apkUrl || '';
       document.getElementById('mobilePairToken').value = info.token || '';
       document.getElementById('mobileQrImg').src = '/api/mobile/qr.svg?t=' + Date.now();
@@ -937,7 +951,7 @@
       const badge = document.getElementById('mobileBadge');
       if (info.running) {
         pill.className = 'pill green';
-        pill.innerHTML = `<span class="dot pulse"></span>Bridge: ON (${esc(info.baseUrl)})`;
+        pill.innerHTML = `<span class="dot pulse"></span>${info.tunnelUrl ? 'HTTPS Tunnel LIVE' : 'LAN Bridge ON'} (${esc(info.baseUrl)})`;
         btn.className = 'danger';
         btn.textContent = 'Stop Android Bridge';
         badge.textContent = 'ON';
@@ -971,6 +985,11 @@
     async function copyMobileUrl() {
       await navigator.clipboard.writeText(document.getElementById('mobilePairUrl').value);
       showToast('Copied Android pairing URL!');
+    }
+
+    async function copyBaseUrl() {
+      await navigator.clipboard.writeText(document.getElementById('mobileBaseUrl').value);
+      showToast('Copied Server URL!');
     }
 
     refreshAll();
@@ -1136,6 +1155,7 @@
 
     function renderMobileInfo(info) {
       document.getElementById('mobilePairUrl').value = info.pairUrl || '';
+      document.getElementById('mobileBaseUrl').value = info.baseUrl || '';
       document.getElementById('mobileApkUrl').value = info.apkUrl || '';
       document.getElementById('mobilePairToken').value = info.token || '';
       document.getElementById('mobileQrImg').src = '/api/mobile/qr.svg?t=' + Date.now();
@@ -1144,7 +1164,7 @@
       const badge = document.getElementById('mobileBadge');
       if (info.running) {
         pill.className = 'pill green';
-        pill.innerHTML = `<span class="dot pulse"></span>Bridge: ON (${esc(info.baseUrl)})`;
+        pill.innerHTML = `<span class="dot pulse"></span>${info.tunnelUrl ? 'HTTPS Tunnel LIVE' : 'LAN Bridge ON'} (${esc(info.baseUrl)})`;
         btn.className = 'danger';
         btn.textContent = 'Stop Android Bridge';
         badge.textContent = 'ON';
@@ -1178,6 +1198,11 @@
     async function copyMobileUrl() {
       await navigator.clipboard.writeText(document.getElementById('mobilePairUrl').value);
       showToast('Copied Android pairing URL!');
+    }
+
+    async function copyBaseUrl() {
+      await navigator.clipboard.writeText(document.getElementById('mobileBaseUrl').value);
+      showToast('Copied Server URL!');
     }
 
     refreshAll();

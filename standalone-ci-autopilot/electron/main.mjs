@@ -127,6 +127,11 @@ if (!gotLock) {
       const started = await startDesktopServer({ openBrowser: false });
       backendServer = started.server;
       appUrl = started.url;
+      if (process.env.CI_MOBILE_AUTOSTART !== 'false') {
+        mobileBridge.start().catch((err) =>
+          log('WARN', `Android Mobile Bridge auto-start skipped: ${err instanceof Error ? err.message : String(err)}`),
+        );
+      }
       createTray();
       createWindow();
     } catch (err) {

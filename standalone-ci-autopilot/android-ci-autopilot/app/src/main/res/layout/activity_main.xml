@@ -51,11 +51,20 @@
             android:textColor="#e5edf7"
             android:textColorHint="#64748b" />
 
+        <TextView
+            android:id="@+id/statusText"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:textColor="#f87171"
+            android:textSize="12.5sp"
+            android:visibility="gone" />
+
         <Button
             android:id="@+id/connectBtn"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="20dp"
+            android:layout_marginTop="18dp"
             android:backgroundTint="#6366f1"
             android:text="@string/btn_connect"
             android:textColor="#ffffff" />
@@ -76,6 +85,16 @@
             android:padding="6dp">
 
             <Button
+                android:id="@+id/reloadBtn"
+                android:layout_width="wrap_content"
+                android:layout_height="36dp"
+                android:layout_marginEnd="8dp"
+                android:backgroundTint="#192234"
+                android:text="↻ Reload"
+                android:textColor="#e5edf7"
+                android:textSize="11sp" />
+
+            <Button
                 android:id="@+id/disconnectBtn"
                 android:layout_width="wrap_content"
                 android:layout_height="36dp"
@@ -85,10 +104,21 @@
                 android:textSize="11sp" />
         </LinearLayout>
 
+        <TextView
+            android:id="@+id/webErrorBanner"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="#7f1d1d"
+            android:padding="10dp"
+            android:textColor="#fecaca"
+            android:textSize="12.5sp"
+            android:visibility="gone" />
+
         <WebView
             android:id="@+id/webView"
             android:layout_width="match_parent"
             android:layout_height="0dp"
-            android:layout_weight="1" />
+            android:layout_weight="1"
+            android:background="#0b0f19" />
     </LinearLayout>
 </LinearLayout>

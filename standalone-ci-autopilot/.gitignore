@@ -1,6 +1,7 @@
 .env
 .mobile_pair_token
 assets/CI-Autopilot.apk
+bin/
 node_modules/
 dist/
 workspace-repo/
