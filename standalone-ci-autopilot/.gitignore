@@ -1,0 +1,9 @@
+.env
+.mobile_pair_token
+assets/CI-Autopilot.apk
+node_modules/
+dist/
+workspace-repo/
+tasks/
+.edge-app-profile/
+*.log

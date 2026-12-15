@@ -1,0 +1,10 @@
+services:
+  ci-autopilot:
+    build: .
+    container_name: ci-autopilot-agent
+    restart: unless-stopped
+    env_file:
+      - .env
+    volumes:
+      - ./workspace-repo:/app/workspace-repo
+      - ~/.config/gh:/home/node/.config/gh:ro

@@ -1,0 +1,26 @@
+{
+  "name": "ci-autopilot-standalone",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "main": "electron/main.mjs",
+  "description": "Independent 24/7 GitHub Actions self-healing desktop agent",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "desktop": "node scripts/launch-electron.mjs",
+    "server": "node desktop-server.mjs --no-open",
+    "trigger": "node ci-autopilot-agent.mjs --trigger",
+    "watch": "node ci-autopilot-agent.mjs --watch",
+    "status": "node ci-autopilot-agent.mjs --status",
+    "daemon": "node ci-autopilot-agent.mjs --daemon",
+    "tasks": "node ci-autopilot-agent.mjs --tasks"
+  },
+  "devDependencies": {
+    "electron": "^45.7.0"
+  },
+  "dependencies": {
+    "qrcode": "^1.5.4"
+  }
+}

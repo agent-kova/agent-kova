@@ -1,0 +1,17 @@
+{
+  "name": "CI Autopilot",
+  "short_name": "CI Autopilot",
+  "description": "Multi-Repo CI Coordinator connected to Desktop Antigravity & Claude Code",
+  "start_url": "/mobile",
+  "display": "standalone",
+  "background_color": "#0b0f19",
+  "theme_color": "#0b0f19",
+  "icons": [
+    {
+      "src": "/assets/icon.png",
+      "sizes": "256x256",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

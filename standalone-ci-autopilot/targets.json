@@ -1,0 +1,56 @@
+[
+  {
+    "name": "Functional Vaults",
+    "repoSlug": "B4igo/b4igo-webautomation",
+    "workflowFile": "functional-vault-tests.yml",
+    "branch": "stage"
+  },
+  {
+    "name": "Role-Based Workflows",
+    "repoSlug": "B4igo/b4igo-webautomation",
+    "workflowFile": "rolebased-workflows.yml",
+    "branch": "stage"
+  },
+  {
+    "name": "Postman API Tests",
+    "repoSlug": "B4igo/b4igo-webautomation",
+    "workflowFile": "postman-api-tests.yml",
+    "branch": "main"
+  },
+  {
+    "name": "Backend Unit Tests & Coverage",
+    "repoSlug": "B4igo/b4igo-backend",
+    "workflowFile": "unit-tests-coverage.yml",
+    "branch": "stage"
+  },
+  {
+    "name": "Robot Framework Functional Tests",
+    "repoSlug": "B4igo/b4igo-backend",
+    "workflowFile": "robot-functional-tests.yml",
+    "branch": "stage"
+  },
+  {
+    "name": "Robot E2E Tests",
+    "repoSlug": "B4igo/b4igo-backend",
+    "workflowFile": "robot-e2e-tests.yml",
+    "branch": "stage"
+  },
+  {
+    "name": "Frontend Unit Tests & Coverage",
+    "repoSlug": "B4igo/b4igo-frontend",
+    "workflowFile": "frontend-ci.yaml",
+    "branch": "stage"
+  },
+  {
+    "name": "Agent Kova — Deploy to Vercel",
+    "repoSlug": "agent-kova/agent-kova",
+    "workflowFile": "deploy-vercel.yml",
+    "branch": "main"
+  },
+  {
+    "name": "Agent Kova — CI Autopilot Checks",
+    "repoSlug": "agent-kova/agent-kova",
+    "workflowFile": "ci-autopilot.yml",
+    "branch": "main"
+  }
+]

@@ -1,0 +1,48 @@
+name: CI Autopilot Verification
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'standalone-ci-autopilot/**'
+      - '.github/workflows/ci-autopilot.yml'
+  workflow_dispatch:
+
+jobs:
+  verify-standalone-autopilot:
+    name: Syntax, Config & Asset Checks
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: standalone-ci-autopilot
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Check JS module syntax
+        run: |
+          node --check autopilot-core.mjs
+          node --check ci-autopilot-agent.mjs
+          node --check desktop-server.mjs
+          node --check electron/main.mjs
+          node --check scripts/launch-electron.mjs
+
+      - name: Validate JSON configs & UI files
+        run: |
+          node -e "
+            const fs = require('node:fs');
+            JSON.parse(fs.readFileSync('package.json', 'utf8'));
+            const targets = JSON.parse(fs.readFileSync('targets.json', 'utf8'));
+            if (!Array.isArray(targets) || targets.length === 0) throw new Error('Invalid targets.json');
+            JSON.parse(fs.readFileSync('ui/manifest.json', 'utf8'));
+            for (const f of ['ui/index.html', 'ui/mobile.html', 'assets/icon.png', 'assets/icon.ico', 'android-ci-autopilot/app/src/main/java/com/b4igo/ciautopilot/MainActivity.kt']) {
+              if (!fs.existsSync(f)) throw new Error('Missing file: ' + f);
+            }
+            console.log('Verified', targets.length, 'targets and all required Desktop + Android files.');
+          "

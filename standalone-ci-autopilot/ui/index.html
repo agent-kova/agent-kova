@@ -1,0 +1,1012 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CI Autopilot — Multi-Repo Coordinator</title>
+  <link rel="icon" type="image/png" href="/assets/icon.png" />
+  <style>
+    :root {
+      --bg: #0b0f19;
+      --panel: #121826;
+      --panel-2: #192234;
+      --border: #263248;
+      --text: #e5edf7;
+      --muted: #8b9bb4;
+      --accent: #6366f1;
+      --accent-hover: #4f46e5;
+      --green: #10b981;
+      --green-bg: rgba(16, 185, 129, 0.14);
+      --amber: #f59e0b;
+      --amber-bg: rgba(245, 158, 11, 0.14);
+      --red: #ef4444;
+      --red-bg: rgba(239, 68, 68, 0.14);
+      --blue: #3b82f6;
+      --blue-bg: rgba(59, 130, 246, 0.14);
+      --radius: 12px;
+      --font: 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
+      --mono: Consolas, 'Cascadia Code', 'Courier New', monospace;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: var(--font);
+      background: var(--bg);
+      color: var(--text);
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    header {
+      height: 60px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 20px;
+      flex-shrink: 0;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-weight: 700;
+      font-size: 16px;
+      letter-spacing: 0.2px;
+    }
+    .brand-icon {
+      width: 34px;
+      height: 34px;
+      border-radius: 8px;
+      overflow: hidden;
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+    .brand-icon img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      border: 1px solid var(--border);
+      background: var(--panel-2);
+    }
+    .pill.green { color: var(--green); background: var(--green-bg); border-color: rgba(16,185,129,0.35); }
+    .pill.amber { color: var(--amber); background: var(--amber-bg); border-color: rgba(245,158,11,0.35); }
+    .pill.red { color: var(--red); background: var(--red-bg); border-color: rgba(239,68,68,0.35); }
+    .pill.blue { color: var(--blue); background: var(--blue-bg); border-color: rgba(59,130,246,0.35); }
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: currentColor;
+    }
+    .dot.pulse { animation: pulse 1.5s infinite; }
+    @keyframes pulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.45; transform: scale(0.85); }
+    }
+    button {
+      font-family: var(--font);
+      border: 1px solid var(--border);
+      background: var(--panel-2);
+      color: var(--text);
+      padding: 7px 13px;
+      border-radius: 8px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: 0.15s ease;
+    }
+    button:hover { background: #222e45; }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+    button.primary:hover { background: var(--accent-hover); }
+    button.danger { background: rgba(239,68,68,0.16); border-color: rgba(239,68,68,0.4); color: #fca5a5; }
+    button.success { background: rgba(16,185,129,0.16); border-color: rgba(16,185,129,0.4); color: #6ee7b7; }
+    button.sm { padding: 5px 10px; font-size: 12px; }
+
+    .layout {
+      display: flex;
+      flex: 1;
+      overflow: hidden;
+    }
+    nav {
+      width: 220px;
+      background: var(--panel);
+      border-right: 1px solid var(--border);
+      padding: 16px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+    .nav-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 12px;
+      border-radius: 8px;
+      color: var(--muted);
+      font-size: 13.5px;
+      font-weight: 600;
+      cursor: pointer;
+      border: 1px solid transparent;
+      background: transparent;
+      text-align: left;
+      width: 100%;
+    }
+    .nav-item:hover { background: var(--panel-2); color: var(--text); }
+    .nav-item.active {
+      background: rgba(99, 102, 241, 0.15);
+      color: #a5b4fc;
+      border-color: rgba(99, 102, 241, 0.35);
+    }
+    .nav-badge {
+      background: var(--panel-2);
+      padding: 2px 7px;
+      border-radius: 999px;
+      font-size: 11px;
+    }
+    main {
+      flex: 1;
+      overflow-y: auto;
+      padding: 20px 24px;
+    }
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(140px, 1fr));
+      gap: 14px;
+      margin-bottom: 20px;
+    }
+    .kpi {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px 16px;
+    }
+    .kpi-label { font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+    .kpi-val { font-size: 26px; font-weight: 700; }
+
+    .cards {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(430px, 1fr));
+      gap: 16px;
+    }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .card-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 10px;
+    }
+    .card-title { font-size: 16px; font-weight: 700; }
+    .card-sub { font-size: 12px; color: var(--muted); font-family: var(--mono); margin-top: 3px; }
+    .progress-wrap {
+      background: var(--panel-2);
+      border-radius: 999px;
+      height: 8px;
+      overflow: hidden;
+    }
+    .progress-bar { height: 100%; background: var(--green); transition: width 0.3s ease; }
+    .progress-bar.running { background: var(--blue); }
+    .progress-bar.failure { background: var(--red); }
+    .job-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .job-chip {
+      font-size: 11.5px;
+      padding: 3px 8px;
+      border-radius: 6px;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+    }
+    .job-chip.fail { border-color: rgba(239,68,68,0.5); color: #fca5a5; background: var(--red-bg); }
+    .job-chip.run { border-color: rgba(59,130,246,0.5); color: #93c5fd; background: var(--blue-bg); }
+    .card-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      padding-top: 4px;
+      border-top: 1px solid var(--border);
+    }
+
+    .split {
+      display: grid;
+      grid-template-columns: 340px 1fr;
+      gap: 16px;
+      height: calc(100vh - 110px);
+    }
+    .list-pane, .detail-pane {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px;
+      overflow-y: auto;
+    }
+    .task-item {
+      padding: 10px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--panel-2);
+      margin-bottom: 8px;
+      cursor: pointer;
+    }
+    .task-item.active { border-color: var(--accent); background: rgba(99,102,241,0.12); }
+    pre {
+      background: #080b12;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px;
+      font-family: var(--mono);
+      font-size: 12px;
+      line-height: 1.5;
+      overflow: auto;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .log-box {
+      background: #080b12;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px;
+      font-family: var(--mono);
+      font-size: 12.5px;
+      line-height: 1.55;
+      height: calc(100vh - 165px);
+      overflow-y: auto;
+    }
+    .log-line { margin-bottom: 4px; }
+    .log-INFO { color: #93c5fd; }
+    .log-ALERT { color: #34d399; }
+    .log-WARN { color: #fbbf24; }
+    .log-ERROR, .log-FATAL { color: #f87171; }
+
+    .form-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+      margin-top: 12px;
+    }
+    label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 5px; font-weight: 600; }
+    input, select {
+      width: 100%;
+      background: #080b12;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 10px;
+      font-size: 13px;
+      font-family: var(--font);
+    }
+    .section { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 18px; margin-bottom: 16px; }
+    .toast {
+      position: fixed;
+      bottom: 20px;
+      right: 20px;
+      background: #1e293b;
+      border: 1px solid var(--accent);
+      padding: 10px 16px;
+      border-radius: 10px;
+      font-size: 13px;
+      display: none;
+      z-index: 999;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.45);
+    }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <div class="brand-icon"><img src="/assets/icon.png" alt="CI Autopilot Logo" /></div>
+      <div>
+        <div>CI Autopilot</div>
+        <div style="font-size:11px; color:var(--muted); font-weight:500;">Independent Multi-Repo Agent (Antigravity + Claude)</div>
+      </div>
+    </div>
+    <div class="header-actions">
+      <span id="authBadge" class="pill">Checking GitHub...</span>
+      <span id="daemonBadge" class="pill">Daemon: OFF</span>
+      <button id="daemonToggleBtn" onclick="toggleDaemon()">Start 24/7 Daemon</button>
+      <button onclick="refreshAll()">↻ Refresh</button>
+      <button class="primary" onclick="triggerAll()">▶ Trigger All</button>
+    </div>
+  </header>
+
+  <div class="layout">
+    <nav>
+      <button class="nav-item active" data-tab="dashboard" onclick="switchTab('dashboard')">
+        <span>📊 Live Dashboard</span>
+      </button>
+      <button class="nav-item" data-tab="tasks" onclick="switchTab('tasks')">
+        <span>🤖 Agent Tasks</span>
+        <span id="tasksBadge" class="nav-badge">0</span>
+      </button>
+      <button class="nav-item" data-tab="android" onclick="switchTab('android')">
+        <span>📱 Android App</span>
+        <span id="mobileBadge" class="nav-badge">OFF</span>
+      </button>
+      <button class="nav-item" data-tab="logs" onclick="switchTab('logs')">
+        <span>📜 Live Logs</span>
+      </button>
+      <button class="nav-item" data-tab="settings" onclick="switchTab('settings')">
+        <span>⚙️ Targets & Settings</span>
+      </button>
+    </nav>
+
+    <main>
+      <!-- DASHBOARD TAB -->
+      <section id="tab-dashboard">
+        <div class="kpi-grid">
+          <div class="kpi"><div class="kpi-label">Monitored Workflows</div><div id="kpiTotal" class="kpi-val">-</div></div>
+          <div class="kpi"><div class="kpi-label">Running Now</div><div id="kpiRunning" class="kpi-val" style="color:var(--blue)">-</div></div>
+          <div class="kpi"><div class="kpi-label">Passed Green</div><div id="kpiPassed" class="kpi-val" style="color:var(--green)">-</div></div>
+          <div class="kpi"><div class="kpi-label">Failed / Action Needed</div><div id="kpiFailed" class="kpi-val" style="color:var(--red)">-</div></div>
+          <div class="kpi"><div class="kpi-label">Agent Task Handoffs</div><div id="kpiTasks" class="kpi-val" style="color:#a5b4fc">-</div></div>
+        </div>
+        <div id="cardsGrid" class="cards"></div>
+      </section>
+
+      <!-- TASKS TAB -->
+      <section id="tab-tasks" class="hidden">
+        <div class="split">
+          <div class="list-pane">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+              <strong>Dispatched / Queued Tasks</strong>
+              <button class="sm" onclick="loadTasks()">↻</button>
+            </div>
+            <div id="tasksList"></div>
+          </div>
+          <div class="detail-pane" id="taskDetail">
+            <div style="color:var(--muted)">Select a task on the left or click "Dispatch to Antigravity + Claude" on any failed run.</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ANDROID TAB -->
+      <section id="tab-android" class="hidden">
+        <div class="section">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px;">
+            <div>
+              <strong style="font-size:16px;">📱 Connect Android Phone to Desktop App</strong>
+              <div style="font-size:12.5px; color:var(--muted); margin-top:3px;">
+                Control all 7 CI workflows and dispatch failure test cases to Desktop Antigravity & Claude Code directly from your Android phone over Wi-Fi.
+              </div>
+            </div>
+            <div style="display:flex; gap:8px; align-items:center;">
+              <span id="mobileStatusPill" class="pill">Bridge: OFF</span>
+              <button id="mobileToggleBtn" class="success" onclick="toggleMobileBridge()">Start Android Bridge</button>
+            </div>
+          </div>
+
+          <div style="display:grid; grid-template-columns:260px 1fr; gap:20px; align-items:start;">
+            <div style="background:#fff; padding:10px; border-radius:12px; display:grid; place-items:center;">
+              <img id="mobileQrImg" src="/api/mobile/qr.svg" alt="Android Pair QR" style="width:240px; height:240px; display:block;" />
+            </div>
+            <div style="display:flex; flex-direction:column; gap:12px;">
+              <div>
+                <label>Pairing URL (Scan QR or open in Android Chrome)</label>
+                <div style="display:flex; gap:8px;">
+                  <input id="mobilePairUrl" readonly />
+                  <button class="primary" onclick="copyMobileUrl()">Copy URL</button>
+                </div>
+              </div>
+              <div>
+                <label>Direct APK Download URL (CI-Autopilot.apk over Wi-Fi)</label>
+                <div style="display:flex; gap:8px;">
+                  <input id="mobileApkUrl" readonly />
+                  <button class="success" onclick="showApkQr()">Show APK QR</button>
+                  <button onclick="window.open('/download/apk', '_blank')">Download APK</button>
+                </div>
+              </div>
+              <div>
+                <label>Pair Token (for Native Kotlin App in android-ci-autopilot/)</label>
+                <div style="display:flex; gap:8px;">
+                  <input id="mobilePairToken" readonly />
+                  <button onclick="rotateMobileToken()">Rotate Token</button>
+                </div>
+              </div>
+              <div style="background:var(--panel-2); border:1px solid var(--border); border-radius:10px; padding:12px; font-size:12.5px; line-height:1.6;">
+                <strong>How to install on Android right now (2 ways):</strong>
+                <ol style="margin-left:18px; margin-top:6px; color:var(--muted);">
+                  <li><b>Instant Android App (PWA):</b> Click <b>Start Android Bridge</b>, scan the QR code with your Android camera (same Wi-Fi), open in Chrome, and tap <b>⋮ → Add to Home screen / Install App</b>.</li>
+                  <li><b>Native Kotlin APK:</b> Open <code>standalone-ci-autopilot/android-ci-autopilot</code> in Android Studio to build the native APK and enter the Server URL + Pair Token above.</li>
+                </ol>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- LOGS TAB -->
+      <section id="tab-logs" class="hidden">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+          <strong>Live Agent Stream</strong>
+          <button class="sm" onclick="document.getElementById('logBox').innerHTML=''">Clear View</button>
+        </div>
+        <div id="logBox" class="log-box"></div>
+      </section>
+
+      <!-- SETTINGS TAB -->
+      <section id="tab-settings" class="hidden">
+        <div class="section">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+            <div>
+              <strong style="font-size:15px;">Monitored Repositories & Workflows (targets.json)</strong>
+              <div style="font-size:12px; color:var(--muted);">Add or remove any GitHub Actions workflow across your repos.</div>
+            </div>
+            <button class="sm" onclick="addTargetRow()">+ Add Workflow</button>
+          </div>
+          <div id="targetsEditor"></div>
+          <div style="margin-top:12px;">
+            <button class="primary" onclick="saveTargetsFromUi()">Save Targets</button>
+          </div>
+        </div>
+
+        <div class="section">
+          <strong style="font-size:15px;">Agent Engine & API Keys (.env)</strong>
+          <div class="form-grid">
+            <div>
+              <label>Repair Mode (CI_REPAIR_ENGINE)</label>
+              <select id="setEngine">
+                <option value="dual">dual (Dispatch to BOTH Antigravity & Claude)</option>
+                <option value="auto">auto (Best available CLI / API)</option>
+                <option value="claude_cli">claude_cli</option>
+                <option value="antigravity_cli">antigravity_cli</option>
+                <option value="gemini_api">gemini_api</option>
+                <option value="claude_api">claude_api</option>
+                <option value="local_llm">local_llm (Ollama / LM Studio)</option>
+              </select>
+            </div>
+            <div>
+              <label>Dispatch Agents (CI_DISPATCH_AGENTS)</label>
+              <input id="setAgents" placeholder="antigravity,claude" />
+            </div>
+            <div>
+              <label>Delivery Mode (CI_DELIVERY_MODE)</label>
+              <select id="setDelivery">
+                <option value="draft_pr">draft_pr (Push branch & open Draft PR)</option>
+                <option value="diagnose_only">diagnose_only (Local branch + task handoff only)</option>
+              </select>
+            </div>
+            <div>
+              <label>Daemon Poll Interval (seconds)</label>
+              <input id="setPoll" type="number" min="15" />
+            </div>
+            <div>
+              <label>GEMINI_API_KEY (leave blank to keep current)</label>
+              <input id="setGeminiKey" type="password" placeholder="Enter new key..." />
+            </div>
+            <div>
+              <label>ANTHROPIC_API_KEY (leave blank to keep current)</label>
+              <input id="setAnthropicKey" type="password" placeholder="Enter new key..." />
+            </div>
+            <div>
+              <label>LOCAL_LLM_BASE_URL</label>
+              <input id="setLocalLlm" placeholder="http://127.0.0.1:11434/v1" />
+            </div>
+            <div>
+              <label>Slack / Webhook Alert URL (HTTPS)</label>
+              <input id="setWebhook" placeholder="https://hooks.slack.com/..." />
+            </div>
+          </div>
+          <div style="margin-top:14px;">
+            <button class="primary" onclick="saveSettingsFromUi()">Save Settings</button>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <script>
+    let state = { statuses: [], tasks: [], targets: [], daemon: { running: false } };
+    let selectedTaskFile = null;
+
+    function esc(s) {
+      return String(s ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.style.display = 'block';
+      clearTimeout(window.__toastTimer);
+      window.__toastTimer = setTimeout(() => (el.style.display = 'none'), 3500);
+    }
+
+    async function api(url, opts = {}) {
+      const res = await fetch(url, {
+        headers: { 'Content-Type': 'application/json' },
+        ...opts,
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Request failed');
+      return data;
+    }
+
+    function switchTab(tab) {
+      document.querySelectorAll('.nav-item').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
+      ['dashboard', 'tasks', 'android', 'logs', 'settings'].forEach((t) => {
+        document.getElementById('tab-' + t).classList.toggle('hidden', t !== tab);
+      });
+      if (tab === 'tasks') loadTasks();
+      if (tab === 'android') loadMobileInfo();
+      if (tab === 'settings') loadSettingsAndTargets();
+    }
+
+    function statusPill(status) {
+      if (status === 'SUCCESS') return '<span class="pill green"><span class="dot"></span>PASSED</span>';
+      if (status === 'RUNNING') return '<span class="pill blue"><span class="dot pulse"></span>RUNNING</span>';
+      if (status === 'FAILURE' || status === 'ERROR') return '<span class="pill red"><span class="dot"></span>FAILED</span>';
+      return `<span class="pill amber">${esc(status)}</span>`;
+    }
+
+    function renderDashboard() {
+      const s = state.statuses;
+      document.getElementById('kpiTotal').textContent = s.length;
+      document.getElementById('kpiRunning').textContent = s.filter((x) => x.status === 'RUNNING').length;
+      document.getElementById('kpiPassed').textContent = s.filter((x) => x.status === 'SUCCESS').length;
+      document.getElementById('kpiFailed').textContent = s.filter((x) => x.status === 'FAILURE' || x.status === 'ERROR').length;
+
+      const grid = document.getElementById('cardsGrid');
+      grid.innerHTML = s
+        .map((item, idx) => {
+          const t = item.target;
+          const jobs = item.jobs || { total: 0, passed: 0, failed: [], running: [] };
+          const pct = jobs.total > 0 ? Math.round((jobs.passed / jobs.total) * 100) : 0;
+          const barClass = item.status === 'RUNNING' ? 'running' : item.status === 'FAILURE' ? 'failure' : '';
+          const runNum = item.run ? `#${item.run.runNumber}` : 'N/A';
+          const updated = item.run?.updatedAt ? new Date(item.run.updatedAt).toLocaleString() : '—';
+
+          const chips = [
+            ...(jobs.running || []).map((j) => `<span class="job-chip run">⏳ ${esc(j)}</span>`),
+            ...(jobs.failed || []).map((j) => `<span class="job-chip fail">✖ ${esc(j)}</span>`),
+          ].join('');
+
+          return `
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <div class="card-title">${esc(t.name)}</div>
+                  <div class="card-sub">${esc(t.repoSlug)} · ${esc(t.workflowFile)} @ ${esc(t.branch)}</div>
+                </div>
+                ${statusPill(item.status)}
+              </div>
+              <div style="font-size:12.5px; color:var(--muted); display:flex; justify-content:space-between;">
+                <span>Run ${runNum} · Jobs ${jobs.passed}/${jobs.total} passed</span>
+                <span>${esc(updated)}</span>
+              </div>
+              <div class="progress-wrap"><div class="progress-bar ${barClass}" style="width:${pct}%"></div></div>
+              ${chips ? `<div class="job-list">${chips}</div>` : ''}
+              ${item.error ? `<div style="font-size:12px; color:#fca5a5;">${esc(item.error)}</div>` : ''}
+              <div class="card-actions">
+                <button class="sm primary" onclick="triggerOne(${idx})">▶ Trigger</button>
+                ${item.run ? `<button class="sm" onclick="rerunOne(${idx})">↻ Retry Failed</button>` : ''}
+                ${item.run ? `<button class="sm success" onclick="dispatchOne(${idx})">🤖 Dispatch to Antigravity + Claude</button>` : ''}
+                ${item.run?.htmlUrl ? `<button class="sm" onclick="window.open('${esc(item.run.htmlUrl)}', '_blank')">↗ GitHub</button>` : ''}
+              </div>
+            </div>
+          `;
+        })
+        .join('');
+    }
+
+    function updateDaemonUi(d) {
+      state.daemon = d;
+      const badge = document.getElementById('daemonBadge');
+      const btn = document.getElementById('daemonToggleBtn');
+      if (d.running) {
+        badge.className = 'pill green';
+        badge.innerHTML = '<span class="dot pulse"></span>Daemon: 24/7 ON';
+        btn.className = 'danger';
+        btn.textContent = 'Stop Daemon';
+      } else {
+        badge.className = 'pill';
+        badge.textContent = 'Daemon: OFF';
+        btn.className = 'success';
+        btn.textContent = 'Start 24/7 Daemon';
+      }
+    }
+
+    async function refreshAll() {
+      try {
+        const [health, st] = await Promise.all([api('/api/health'), api('/api/status')]);
+        const authEl = document.getElementById('authBadge');
+        if (health.auth?.authenticated) {
+          authEl.className = 'pill green';
+          authEl.innerHTML = `<span class="dot"></span>GitHub: ${esc(health.auth.mode)}`;
+        } else {
+          authEl.className = 'pill red';
+          authEl.textContent = 'GitHub: Auth Needed';
+        }
+        state.statuses = st.statuses || [];
+        document.getElementById('kpiTasks').textContent = st.taskCount ?? 0;
+        document.getElementById('tasksBadge').textContent = st.taskCount ?? 0;
+        updateDaemonUi(st.daemon || { running: false });
+        renderDashboard();
+      } catch (err) {
+        showToast('Refresh failed: ' + err.message);
+      }
+    }
+
+    async function toggleDaemon() {
+      const url = state.daemon.running ? '/api/daemon/stop' : '/api/daemon/start';
+      const d = await api(url, { method: 'POST' });
+      updateDaemonUi(d);
+      showToast(d.running ? '24/7 Daemon started' : 'Daemon stopped');
+    }
+
+    async function triggerAll() {
+      showToast('Triggering all workflows...');
+      await api('/api/trigger', { method: 'POST', body: JSON.stringify({ all: true }) });
+      showToast('Triggered all workflows!');
+      setTimeout(refreshAll, 2500);
+    }
+
+    async function triggerOne(idx) {
+      const t = state.statuses[idx].target;
+      showToast(`Triggering ${t.name}...`);
+      await api('/api/trigger', { method: 'POST', body: JSON.stringify(t) });
+      showToast(`Triggered ${t.name}`);
+      setTimeout(refreshAll, 2500);
+    }
+
+    async function rerunOne(idx) {
+      const item = state.statuses[idx];
+      await api('/api/rerun', { method: 'POST', body: JSON.stringify({ ...item.target, runId: item.run.id }) });
+      showToast(`Retrying failed jobs for ${item.target.name}`);
+      setTimeout(refreshAll, 2000);
+    }
+
+    async function dispatchOne(idx) {
+      const item = state.statuses[idx];
+      showToast(`Capturing logs & dispatching ${item.target.name} to Antigravity + Claude...`);
+      const res = await api('/api/dispatch', {
+        method: 'POST',
+        body: JSON.stringify({
+          ...item.target,
+          runId: item.run.id,
+          runNumber: item.run.runNumber,
+          htmlUrl: item.run.htmlUrl,
+        }),
+      });
+      showToast(`Dispatched! Saved task ${res.taskFile || ''}`);
+      await loadTasks();
+      async function loadMobileInfo() {
+      const info = await api('/api/mobile/info');
+      renderMobileInfo(info);
+    }
+
+    function renderMobileInfo(info) {
+      document.getElementById('mobilePairUrl').value = info.pairUrl || '';
+      document.getElementById('mobileApkUrl').value = info.apkUrl || '';
+      document.getElementById('mobilePairToken').value = info.token || '';
+      document.getElementById('mobileQrImg').src = '/api/mobile/qr.svg?t=' + Date.now();
+      const pill = document.getElementById('mobileStatusPill');
+      const btn = document.getElementById('mobileToggleBtn');
+      const badge = document.getElementById('mobileBadge');
+      if (info.running) {
+        pill.className = 'pill green';
+        pill.innerHTML = `<span class="dot pulse"></span>Bridge: ON (${esc(info.baseUrl)})`;
+        btn.className = 'danger';
+        btn.textContent = 'Stop Android Bridge';
+        badge.textContent = 'ON';
+      } else {
+        pill.className = 'pill';
+        pill.textContent = 'Bridge: OFF';
+        btn.className = 'success';
+        btn.textContent = 'Start Android Bridge';
+        badge.textContent = 'OFF';
+      }
+    }
+
+    async function toggleMobileBridge() {
+      const info = await api('/api/mobile/info');
+      const updated = await api(info.running ? '/api/mobile/stop' : '/api/mobile/start', { method: 'POST' });
+      renderMobileInfo(updated);
+      showToast(updated.running ? 'Android Mobile Bridge started on ' + updated.baseUrl : 'Android Mobile Bridge stopped');
+    }
+
+    async function rotateMobileToken() {
+      const updated = await api('/api/mobile/rotate-token', { method: 'POST' });
+      renderMobileInfo(updated);
+      showToast('Rotated Android pairing token');
+    }
+
+    function showApkQr() {
+      document.getElementById('mobileQrImg').src = '/api/mobile/qr.svg?mode=apk&t=' + Date.now();
+      showToast('QR switched to CI-Autopilot.apk download!');
+    }
+
+    async function copyMobileUrl() {
+      await navigator.clipboard.writeText(document.getElementById('mobilePairUrl').value);
+      showToast('Copied Android pairing URL!');
+    }
+
+    refreshAll();
+    loadMobileInfo().catch(() => {});
+    }
+
+    async function loadTasks() {
+      const data = await api('/api/tasks');
+      state.tasks = data.tasks || [];
+      document.getElementById('tasksBadge').textContent = state.tasks.length;
+      document.getElementById('kpiTasks').textContent = state.tasks.length;
+
+      const listEl = document.getElementById('tasksList');
+      if (!state.tasks.length) {
+        listEl.innerHTML = '<div style="color:var(--muted); font-size:13px;">No failure tasks yet.</div>';
+        return;
+      }
+      listEl.innerHTML = state.tasks
+        .map((t, i) => `
+          <div class="task-item ${selectedTaskFile === t.fileName ? 'active' : ''}" onclick="selectTask(${i})">
+            <div style="font-weight:700; font-size:13.5px;">${esc(t.name || t.workflowFile)} · #${esc(t.runNumber)}</div>
+            <div style="font-size:11.5px; color:var(--muted); margin:3px 0;">${esc(t.repoSlug)} @ ${esc(t.branch)}</div>
+            <div style="display:flex; gap:6px; margin-top:6px; flex-wrap:wrap;">
+              <span class="pill" style="font-size:11px; padding:2px 8px;">AG: ${esc(t.agents?.antigravity?.status || 'n/a')}</span>
+              <span class="pill" style="font-size:11px; padding:2px 8px;">Claude: ${esc(t.agents?.claude?.status || 'n/a')}</span>
+            </div>
+          </div>
+        `)
+        .join('');
+      if (!selectedTaskFile && state.tasks.length) selectTask(0);
+    }
+
+    function selectTask(idx) {
+      const t = state.tasks[idx];
+      if (!t) return;
+      selectedTaskFile = t.fileName;
+      document.querySelectorAll('.task-item').forEach((el, i) => el.classList.toggle('active', i === idx));
+      document.getElementById('taskDetail').innerHTML = `
+        <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:12px;">
+          <div>
+            <h3 style="font-size:17px;">${esc(t.name)} — Run #${esc(t.runNumber)}</h3>
+            <div style="font-size:12px; color:var(--muted); margin-top:3px;">${esc(t.repoSlug)} · ${esc(t.workflowFile)} @ ${esc(t.branch)}</div>
+          </div>
+          <div style="display:flex; gap:8px;">
+            <button class="sm primary" onclick="copyText(${idx}, 'antigravityPrompt')">Copy Antigravity Prompt</button>
+            <button class="sm success" onclick="copyText(${idx}, 'claudePrompt')">Copy Claude Prompt</button>
+          </div>
+        </div>
+        <div style="display:flex; gap:8px; margin-bottom:14px;">
+          <span class="pill blue">Antigravity: ${esc(t.agents?.antigravity?.status || 'n/a')}</span>
+          <span class="pill green">Claude Code: ${esc(t.agents?.claude?.status || 'n/a')}</span>
+          ${t.runUrl ? `<button class="sm" onclick="window.open('${esc(t.runUrl)}', '_blank')">↗ View CI Run</button>` : ''}
+        </div>
+        ${(t.failedTests || []).length ? `<div style="margin-bottom:12px;"><label>Extracted Failing Test Cases (${t.failedTests.length})</label><div class="job-list">${t.failedTests.map((ft) => `<span class="job-chip fail">${esc(ft)}</span>`).join('')}</div></div>` : ''}
+        <label>Captured Failure Logs</label>
+        <pre style="max-height:430px;">${esc(t.failedLogs || 'No failure logs recorded.')}</pre>
+      `;
+    }
+
+    async function copyText(idx, key) {
+      const t = state.tasks[idx];
+      await navigator.clipboard.writeText(t[key] || '');
+      showToast(`Copied ${key === 'antigravityPrompt' ? 'Antigravity' : 'Claude'} task prompt!`);
+    }
+
+    async function loadSettingsAndTargets() {
+      const [tg, cfg] = await Promise.all([api('/api/targets'), api('/api/settings')]);
+      state.targets = tg.targets || [];
+      renderTargetsEditor();
+
+      const s = cfg.settings || {};
+      const sec = cfg.secretsConfigured || {};
+      document.getElementById('setEngine').value = s.CI_REPAIR_ENGINE || 'dual';
+      document.getElementById('setAgents').value = s.CI_DISPATCH_AGENTS || 'antigravity,claude';
+      document.getElementById('setDelivery').value = s.CI_DELIVERY_MODE || 'draft_pr';
+      document.getElementById('setPoll').value = s.CI_POLL_INTERVAL_SEC || '60';
+      document.getElementById('setLocalLlm').value = s.LOCAL_LLM_BASE_URL || 'http://127.0.0.1:11434/v1';
+      document.getElementById('setWebhook').value = s.CI_ALERT_WEBHOOK_URL || '';
+      document.getElementById('setGeminiKey').placeholder = sec.GEMINI_API_KEY ? `Configured (${sec.GEMINI_API_KEY})` : 'Enter new key...';
+      document.getElementById('setAnthropicKey').placeholder = sec.ANTHROPIC_API_KEY ? `Configured (${sec.ANTHROPIC_API_KEY})` : 'Enter new key...';
+    }
+
+    function renderTargetsEditor() {
+      const el = document.getElementById('targetsEditor');
+      el.innerHTML = state.targets
+        .map((t, i) => `
+          <div style="display:grid; grid-template-columns:1.2fr 1.5fr 1.5fr 0.8fr auto; gap:8px; margin-bottom:8px; align-items:center;">
+            <input value="${esc(t.name)}" placeholder="Display Name" onchange="state.targets[${i}].name=this.value" />
+            <input value="${esc(t.repoSlug)}" placeholder="org/repo" onchange="state.targets[${i}].repoSlug=this.value" />
+            <input value="${esc(t.workflowFile)}" placeholder="workflow.yml" onchange="state.targets[${i}].workflowFile=this.value" />
+            <input value="${esc(t.branch)}" placeholder="stage" onchange="state.targets[${i}].branch=this.value" />
+            <button class="sm danger" onclick="removeTargetRow(${i})">✕</button>
+          </div>
+        `)
+        .join('');
+    }
+
+    function addTargetRow() {
+      state.targets.push({ name: 'New Workflow', repoSlug: 'B4igo/b4igo-webautomation', workflowFile: 'workflow.yml', branch: 'stage' });
+      renderTargetsEditor();
+    }
+
+    function removeTargetRow(i) {
+      state.targets.splice(i, 1);
+      renderTargetsEditor();
+    }
+
+    async function saveTargetsFromUi() {
+      await api('/api/targets', { method: 'POST', body: JSON.stringify({ targets: state.targets }) });
+      showToast('Targets saved!');
+      async function loadMobileInfo() {
+      const info = await api('/api/mobile/info');
+      renderMobileInfo(info);
+    }
+
+    function renderMobileInfo(info) {
+      document.getElementById('mobilePairUrl').value = info.pairUrl || '';
+      document.getElementById('mobileApkUrl').value = info.apkUrl || '';
+      document.getElementById('mobilePairToken').value = info.token || '';
+      document.getElementById('mobileQrImg').src = '/api/mobile/qr.svg?t=' + Date.now();
+      const pill = document.getElementById('mobileStatusPill');
+      const btn = document.getElementById('mobileToggleBtn');
+      const badge = document.getElementById('mobileBadge');
+      if (info.running) {
+        pill.className = 'pill green';
+        pill.innerHTML = `<span class="dot pulse"></span>Bridge: ON (${esc(info.baseUrl)})`;
+        btn.className = 'danger';
+        btn.textContent = 'Stop Android Bridge';
+        badge.textContent = 'ON';
+      } else {
+        pill.className = 'pill';
+        pill.textContent = 'Bridge: OFF';
+        btn.className = 'success';
+        btn.textContent = 'Start Android Bridge';
+        badge.textContent = 'OFF';
+      }
+    }
+
+    async function toggleMobileBridge() {
+      const info = await api('/api/mobile/info');
+      const updated = await api(info.running ? '/api/mobile/stop' : '/api/mobile/start', { method: 'POST' });
+      renderMobileInfo(updated);
+      showToast(updated.running ? 'Android Mobile Bridge started on ' + updated.baseUrl : 'Android Mobile Bridge stopped');
+    }
+
+    async function rotateMobileToken() {
+      const updated = await api('/api/mobile/rotate-token', { method: 'POST' });
+      renderMobileInfo(updated);
+      showToast('Rotated Android pairing token');
+    }
+
+    function showApkQr() {
+      document.getElementById('mobileQrImg').src = '/api/mobile/qr.svg?mode=apk&t=' + Date.now();
+      showToast('QR switched to CI-Autopilot.apk download!');
+    }
+
+    async function copyMobileUrl() {
+      await navigator.clipboard.writeText(document.getElementById('mobilePairUrl').value);
+      showToast('Copied Android pairing URL!');
+    }
+
+    refreshAll();
+    loadMobileInfo().catch(() => {});
+    }
+
+    async function saveSettingsFromUi() {
+      const updates = {
+        CI_REPAIR_ENGINE: document.getElementById('setEngine').value,
+        CI_DISPATCH_AGENTS: document.getElementById('setAgents').value,
+        CI_DELIVERY_MODE: document.getElementById('setDelivery').value,
+        CI_POLL_INTERVAL_SEC: document.getElementById('setPoll').value,
+        LOCAL_LLM_BASE_URL: document.getElementById('setLocalLlm').value,
+        CI_ALERT_WEBHOOK_URL: document.getElementById('setWebhook').value,
+        GEMINI_API_KEY: document.getElementById('setGeminiKey').value,
+        ANTHROPIC_API_KEY: document.getElementById('setAnthropicKey').value,
+      };
+      await api('/api/settings', { method: 'POST', body: JSON.stringify({ updates }) });
+      showToast('Settings saved to .env');
+      loadSettingsAndTargets();
+    }
+
+    function appendLog(entry) {
+      const box = document.getElementById('logBox');
+      const div = document.createElement('div');
+      div.className = `log-line log-${esc(entry.level)}`;
+      div.textContent = `[${entry.ts}] [${entry.level}] ${entry.message}`;
+      box.appendChild(div);
+      box.scrollTop = box.scrollHeight;
+    }
+
+    function initEvents() {
+      const es = new EventSource('/api/events');
+      es.onmessage = (ev) => {
+        const msg = JSON.parse(ev.data);
+        if (msg.type === 'init') (msg.logs || []).forEach(appendLog);
+        if (msg.type === 'log' && msg.entry) appendLog(msg.entry);
+      };
+    }
+
+    async function loadMobileInfo() {
+      const info = await api('/api/mobile/info');
+      renderMobileInfo(info);
+    }
+
+    function renderMobileInfo(info) {
+      document.getElementById('mobilePairUrl').value = info.pairUrl || '';
+      document.getElementById('mobileApkUrl').value = info.apkUrl || '';
+      document.getElementById('mobilePairToken').value = info.token || '';
+      document.getElementById('mobileQrImg').src = '/api/mobile/qr.svg?t=' + Date.now();
+      const pill = document.getElementById('mobileStatusPill');
+      const btn = document.getElementById('mobileToggleBtn');
+      const badge = document.getElementById('mobileBadge');
+      if (info.running) {
+        pill.className = 'pill green';
+        pill.innerHTML = `<span class="dot pulse"></span>Bridge: ON (${esc(info.baseUrl)})`;
+        btn.className = 'danger';
+        btn.textContent = 'Stop Android Bridge';
+        badge.textContent = 'ON';
+      } else {
+        pill.className = 'pill';
+        pill.textContent = 'Bridge: OFF';
+        btn.className = 'success';
+        btn.textContent = 'Start Android Bridge';
+        badge.textContent = 'OFF';
+      }
+    }
+
+    async function toggleMobileBridge() {
+      const info = await api('/api/mobile/info');
+      const updated = await api(info.running ? '/api/mobile/stop' : '/api/mobile/start', { method: 'POST' });
+      renderMobileInfo(updated);
+      showToast(updated.running ? 'Android Mobile Bridge started on ' + updated.baseUrl : 'Android Mobile Bridge stopped');
+    }
+
+    async function rotateMobileToken() {
+      const updated = await api('/api/mobile/rotate-token', { method: 'POST' });
+      renderMobileInfo(updated);
+      showToast('Rotated Android pairing token');
+    }
+
+    function showApkQr() {
+      document.getElementById('mobileQrImg').src = '/api/mobile/qr.svg?mode=apk&t=' + Date.now();
+      showToast('QR switched to CI-Autopilot.apk download!');
+    }
+
+    async function copyMobileUrl() {
+      await navigator.clipboard.writeText(document.getElementById('mobilePairUrl').value);
+      showToast('Copied Android pairing URL!');
+    }
+
+    refreshAll();
+    loadMobileInfo().catch(() => {});
+    initEvents();
+    setInterval(refreshAll, 30000);
+  </script>
+</body>
+</html>
