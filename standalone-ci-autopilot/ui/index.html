@@ -542,6 +542,13 @@
               </select>
             </div>
             <div>
+              <label>Phone Approval Mode (CI_PHONE_APPROVAL_MODE)</label>
+              <select id="setPhoneApproval">
+                <option value="ask_phone">ask_phone (Daemon sends YES/NO to Phone on failure)</option>
+                <option value="auto">auto (Daemon auto-fixes immediately without asking)</option>
+              </select>
+            </div>
+            <div>
               <label>Daemon Poll Interval (seconds)</label>
               <input id="setPoll" type="number" min="15" />
             </div>
@@ -900,6 +907,7 @@
       document.getElementById('setEngine').value = s.CI_REPAIR_ENGINE || 'dual';
       document.getElementById('setAgents').value = s.CI_DISPATCH_AGENTS || 'antigravity,claude';
       document.getElementById('setDelivery').value = s.CI_DELIVERY_MODE || 'draft_pr';
+      document.getElementById('setPhoneApproval').value = s.CI_PHONE_APPROVAL_MODE || 'ask_phone';
       document.getElementById('setPoll').value = s.CI_POLL_INTERVAL_SEC || '60';
       document.getElementById('setLocalLlm').value = s.LOCAL_LLM_BASE_URL || 'http://127.0.0.1:11434/v1';
       document.getElementById('setWebhook').value = s.CI_ALERT_WEBHOOK_URL || '';
@@ -1001,6 +1009,7 @@
         CI_REPAIR_ENGINE: document.getElementById('setEngine').value,
         CI_DISPATCH_AGENTS: document.getElementById('setAgents').value,
         CI_DELIVERY_MODE: document.getElementById('setDelivery').value,
+        CI_PHONE_APPROVAL_MODE: document.getElementById('setPhoneApproval').value,
         CI_POLL_INTERVAL_SEC: document.getElementById('setPoll').value,
         LOCAL_LLM_BASE_URL: document.getElementById('setLocalLlm').value,
         CI_ALERT_WEBHOOK_URL: document.getElementById('setWebhook').value,

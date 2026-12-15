@@ -63,6 +63,7 @@ export function getConfig(overrides = {}) {
       .filter(Boolean),
     modelName: process.env.CI_MODEL_NAME || 'auto-best-available',
     deliveryMode: process.env.CI_DELIVERY_MODE || 'draft_pr',
+    phoneApprovalMode: process.env.CI_PHONE_APPROVAL_MODE || 'ask_phone',
     pollIntervalMs: Math.max(15, Number(process.env.CI_POLL_INTERVAL_SEC || 60)) * 1000,
     maxWaitMs: 3 * 60 * 60 * 1000,
     maxFlakyRetries: Math.min(3, Math.max(0, Number(process.env.CI_MAX_FLAKY_RETRIES || 1))),
@@ -182,6 +183,7 @@ const NON_SECRET_KEYS = [
   'CI_DISPATCH_AGENTS',
   'CI_MODEL_NAME',
   'CI_DELIVERY_MODE',
+  'CI_PHONE_APPROVAL_MODE',
   'CI_POLL_INTERVAL_SEC',
   'CI_MAX_FLAKY_RETRIES',
   'CI_ALERT_WEBHOOK_URL',
@@ -197,6 +199,7 @@ export function getSettingsSafe() {
   settings.CI_REPAIR_ENGINE = settings.CI_REPAIR_ENGINE || cfg.engine;
   settings.CI_DISPATCH_AGENTS = settings.CI_DISPATCH_AGENTS || cfg.dispatchAgents.join(',');
   settings.CI_DELIVERY_MODE = settings.CI_DELIVERY_MODE || cfg.deliveryMode;
+  settings.CI_PHONE_APPROVAL_MODE = settings.CI_PHONE_APPROVAL_MODE || cfg.phoneApprovalMode;
   settings.CI_POLL_INTERVAL_SEC = settings.CI_POLL_INTERVAL_SEC || '60';
   settings.CI_MAX_FLAKY_RETRIES = settings.CI_MAX_FLAKY_RETRIES || '1';
   settings.LOCAL_LLM_BASE_URL = settings.LOCAL_LLM_BASE_URL || cfg.localLlmBaseUrl;
@@ -606,13 +609,21 @@ async function dispatchToAntigravity(target, run, workspaceDir, prompt, taskReco
 
 async function dispatchToClaude(run, workspaceDir, prompt, taskRecord) {
   if (await hasBinary('claude')) {
-    log('INFO', 'Invoking system Claude Code CLI for Claude task...');
-    await runCliBinary('claude', ['-p', prompt], {
-      cwd: workspaceDir,
-      timeout: 600_000,
-      maxBuffer: 8 * 1024 * 1024,
-    });
-    taskRecord.agents.claude = { status: 'dispatched_cli', binary: 'claude' };
+    log('INFO', 'Invoking desktop Claude Code CLI (headless acceptEdits) in cloned repository...');
+    const { stdout } = await runCliBinary(
+      'claude',
+      ['-p', prompt, '--permission-mode', 'acceptEdits', '--allowedTools', 'Read,Edit,Write,Grep,Glob'],
+      {
+        cwd: workspaceDir,
+        timeout: 600_000,
+        maxBuffer: 8 * 1024 * 1024,
+      },
+    );
+    const summaryPath = path.join(workspaceDir, `ci-autofix-claude-run-${run.run_number}.md`);
+    if (stdout?.trim()) {
+      await fs.writeFile(summaryPath, `# Claude Code Report — Run #${run.run_number}\n\n${stdout.trim()}\n`, 'utf8');
+    }
+    taskRecord.agents.claude = { status: 'dispatched_cli', binary: 'claude', summaryPath };
     return { mode: 'claude_cli', handled: true };
   }
 
@@ -673,8 +684,17 @@ async function writeTaskArtifact(target, run, failedLogs, failedTests, workspace
   return { fileName, jsonPath, mdPath };
 }
 
-export async function dispatchRepair(target, run, failedLogs, { skipCloneIfQueuedOnly = false } = {}) {
+export async function dispatchRepair(
+  target,
+  run,
+  failedLogs,
+  { skipCloneIfQueuedOnly = false, targetAgents = null } = {},
+) {
   const cfg = getConfig();
+  const agents =
+    Array.isArray(targetAgents) && targetAgents.length
+      ? targetAgents.map((a) => String(a).trim().toLowerCase()).filter(Boolean)
+      : cfg.dispatchAgents;
   const workspaceDir = getTargetWorkspaceDir(target.repoSlug);
   const branchName = `kova-autofix/run-${run.run_number}`;
   const failedTests = extractFailedTestCases(failedLogs);
@@ -736,15 +756,15 @@ export async function dispatchRepair(target, run, failedLogs, { skipCloneIfQueue
   };
 
   let activeEngineLabel = cfg.engine;
-  if (cfg.engine === 'dual') {
+  if (cfg.engine === 'dual' || (Array.isArray(targetAgents) && targetAgents.length > 0)) {
     const results = [];
-    if (cfg.dispatchAgents.includes('antigravity')) {
+    if (agents.includes('antigravity')) {
       results.push(await dispatchToAntigravity(target, run, workspaceDir, antigravityPrompt, taskRecord));
     }
-    if (cfg.dispatchAgents.includes('claude')) {
+    if (agents.includes('claude')) {
       results.push(await dispatchToClaude(run, workspaceDir, claudePrompt, taskRecord));
     }
-    activeEngineLabel = results.map((r) => r.mode).join('+');
+    activeEngineLabel = results.map((r) => r.mode).join('+') || 'queued';
   } else {
     const engine = await detectRepairEngine();
     activeEngineLabel = engine;
@@ -1053,8 +1073,11 @@ async function executeApprovedDecision(record) {
       : await fetchLatestRun(target);
     if (!run) throw new Error('No workflow run found');
     const logs = await captureFailedLogs(target, run.id);
-    const saved = await dispatchRepair(target, run, logs, { skipCloneIfQueuedOnly: true });
-    return { dispatched: true, taskFile: saved?.fileName || null };
+    const saved = await dispatchRepair(target, run, logs, {
+      skipCloneIfQueuedOnly: true,
+      targetAgents: p.targetAgents || null,
+    });
+    return { dispatched: true, taskFile: saved?.fileName || null, agents: p.targetAgents || 'default' };
   }
 
   if (record.actionType === 'trigger_workflow') {
@@ -1109,6 +1132,20 @@ export async function processRun(target, run, flakyRetriesLeft = getConfig().max
     await new Promise((r) => setTimeout(r, 8000));
     const retried = await waitForRunCompletion(target, finalRun.id);
     return processRun(target, retried, flakyRetriesLeft - 1);
+  }
+
+  if (getConfig().phoneApprovalMode === 'ask_phone') {
+    const failedTests = extractFailedTestCases(failedLogs);
+    const preview = failedTests.length ? failedTests.slice(0, 8).join('\n') : failedLogs.slice(0, 400);
+    await createDecisionRequest({
+      source: 'autopilot-daemon',
+      targetDevice: 'android',
+      actionType: 'dispatch_ai',
+      title: `CI Failed: ${target.name} #${finalRun.run_number} — Fix via Claude + Antigravity?`,
+      message: `Failed cases:\n${preview}\n\nTap YES on your phone to route directly to Claude Code & Antigravity on Desktop.`,
+      payload: { ...target, runId: finalRun.id, runNumber: finalRun.run_number, htmlUrl: finalRun.html_url || '' },
+    });
+    return;
   }
 
   await dispatchRepair(target, finalRun, failedLogs);

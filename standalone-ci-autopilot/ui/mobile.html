@@ -279,8 +279,9 @@
                 <div class="actions">
                   <button class="primary" onclick="triggerOne(${idx})">▶ Trigger</button>
                   ${item.run ? `<button onclick="rerunOne(${idx})">↻ Retry</button>` : ''}
-                  ${item.run ? `<button class="success" onclick="dispatchOne(${idx})">🤖 Send to Desktop AI</button>` : ''}
-                  ${item.run ? `<button onclick="askDesktopForRun(${idx})">⚖️ Ask Desktop YES/NO</button>` : ''}
+                  ${item.run ? `<button class="success" onclick="dispatchOne(${idx}, ['claude'])">🤖 Fix w/ Claude Code</button>` : ''}
+                  ${item.run ? `<button class="primary" onclick="dispatchOne(${idx}, ['antigravity'])">⚡ Fix w/ Antigravity</button>` : ''}
+                  ${item.run ? `<button onclick="dispatchOne(${idx}, ['antigravity','claude'])">🤖⚡ Both</button>` : ''}
                 </div>
               </div>
             `;
@@ -444,14 +445,22 @@
       setTimeout(loadAll, 2000);
     }
 
-    async function dispatchOne(idx) {
+    async function dispatchOne(idx, targetAgents = ['antigravity', 'claude']) {
       const item = statuses[idx];
-      toast('Sending failures to Desktop Antigravity + Claude Code...');
+      const label = targetAgents.join(' + ');
+      toast(`Routing ${item.target.name} #${item.run.runNumber} to ${label} on Desktop...`);
       await api('/api/dispatch', {
         method: 'POST',
-        body: JSON.stringify({ ...item.target, runId: item.run.id, runNumber: item.run.runNumber, htmlUrl: item.run.htmlUrl }),
+        body: JSON.stringify({
+          ...item.target,
+          runId: item.run.id,
+          runNumber: item.run.runNumber,
+          htmlUrl: item.run.htmlUrl,
+          targetAgents,
+        }),
       });
-      toast('Dispatched to Desktop!');
+      toast(`Routed directly to ${label} on Desktop! Check Tasks tab.`);
+      setTimeout(loadTasks, 2500);
     }
 
     async function toggleDaemon() {

@@ -90,8 +90,39 @@ function sendJson(res, statusCode, payload) {
   res.writeHead(statusCode, {
     'Content-Type': 'application/json; charset=utf-8',
     'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff',
+    'X-Frame-Options': 'DENY',
+    'Referrer-Policy': 'no-referrer',
   });
   res.end(JSON.stringify(payload));
+}
+
+function safeTokenEquals(candidate, expected) {
+  if (!candidate || !expected) return false;
+  const a = Buffer.from(String(candidate));
+  const b = Buffer.from(String(expected));
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}
+
+const FAILED_AUTH_BY_IP = new Map();
+function isRateLimited(ip) {
+  const rec = FAILED_AUTH_BY_IP.get(ip);
+  if (!rec) return false;
+  if (Date.now() > rec.resetAt) {
+    FAILED_AUTH_BY_IP.delete(ip);
+    return false;
+  }
+  return rec.count >= 10;
+}
+function recordAuthFailure(ip) {
+  const now = Date.now();
+  const rec = FAILED_AUTH_BY_IP.get(ip);
+  if (!rec || now > rec.resetAt) {
+    FAILED_AUTH_BY_IP.set(ip, { count: 1, resetAt: now + 5 * 60 * 1000 });
+  } else {
+    rec.count += 1;
+  }
 }
 
 function readJsonBody(req) {
@@ -266,9 +297,9 @@ function isBridgeAuthorized(req, reqUrl, bridge) {
   const headerToken = req.headers['x-pair-token'] || '';
   const cookies = parseCookies(req.headers.cookie || '');
   return (
-    tokenParam === bridge.token ||
-    headerToken === bridge.token ||
-    cookies.ci_pair === bridge.token
+    safeTokenEquals(tokenParam, bridge.token) ||
+    safeTokenEquals(headerToken, bridge.token) ||
+    safeTokenEquals(cookies.ci_pair, bridge.token)
   );
 }
 
@@ -300,15 +331,26 @@ function createSharedRequestHandler({ isMobileBridge = false, bridge = mobileBri
         return;
       }
 
-      // Enforce token auth on the LAN Mobile Bridge
+      // Enforce token auth + rate limiting on the LAN/Tunnel Mobile Bridge
       if (isMobileBridge) {
+        const clientIp = String(req.headers['cf-connecting-ip'] || req.socket?.remoteAddress || 'unknown');
+        if (isRateLimited(clientIp)) {
+          sendJson(res, 429, { error: 'Too many failed auth attempts. Try again in 5 minutes.' });
+          return;
+        }
         if (!isBridgeAuthorized(req, reqUrl, bridge)) {
+          recordAuthFailure(clientIp);
           sendJson(res, 401, { error: 'Unauthorized: invalid or missing pairing token' });
           return;
         }
+        FAILED_AUTH_BY_IP.delete(clientIp);
         const tokenParam = reqUrl.searchParams.get('token');
-        if (tokenParam === bridge.token && (pathname === '/' || pathname === '/mobile')) {
-          res.setHeader('Set-Cookie', `ci_pair=${encodeURIComponent(bridge.token)}; Path=/; HttpOnly; SameSite=Lax`);
+        if (safeTokenEquals(tokenParam, bridge.token) && (pathname === '/' || pathname === '/mobile')) {
+          const isHttps = req.headers['x-forwarded-proto'] === 'https';
+          res.setHeader(
+            'Set-Cookie',
+            `ci_pair=${encodeURIComponent(bridge.token)}; Path=/; HttpOnly; SameSite=Lax${isHttps ? '; Secure' : ''}`,
+          );
         }
       }
 
@@ -420,14 +462,31 @@ function createSharedRequestHandler({ isMobileBridge = false, bridge = mobileBri
         const target = findTargetFromPayload(targets, body);
         if (!target) return sendJson(res, 400, { error: 'Target not found' });
 
+        const allowedAgents = new Set(['antigravity', 'claude']);
+        const targetAgents = Array.isArray(body.targetAgents)
+          ? body.targetAgents.map((a) => String(a).toLowerCase()).filter((a) => allowedAgents.has(a))
+          : null;
+
         const run = body.runId
           ? { id: body.runId, run_number: body.runNumber || body.runId, html_url: body.htmlUrl || '' }
           : await fetchLatestRun(target);
         if (!run) return sendJson(res, 404, { error: 'No run found for target' });
 
         const logs = await captureFailedLogs(target, run.id);
-        const saved = await dispatchRepair(target, run, logs, { skipCloneIfQueuedOnly: true });
-        sendJson(res, 200, { ok: true, taskFile: saved?.fileName || null });
+        // Execute repair asynchronously so mobile/desktop UI responds immediately without timeout
+        dispatchRepair(target, run, logs, {
+          skipCloneIfQueuedOnly: true,
+          targetAgents: targetAgents?.length ? targetAgents : null,
+        })
+          .then((saved) => log('INFO', `[${target.name}] Dispatch complete -> ${saved?.fileName || 'done'}`))
+          .catch((err) => log('ERROR', `[${target.name}] Dispatch error: ${err instanceof Error ? err.message : String(err)}`));
+
+        sendJson(res, 200, {
+          ok: true,
+          status: 'dispatched',
+          agents: targetAgents?.length ? targetAgents : ['antigravity', 'claude'],
+          runNumber: run.run_number,
+        });
         return;
       }
 
@@ -445,10 +504,12 @@ function createSharedRequestHandler({ isMobileBridge = false, bridge = mobileBri
 
       if (req.method === 'POST' && pathname === '/api/decisions/request') {
         const body = await readJsonBody(req);
+        const allowedActions = new Set(['custom_approval', 'dispatch_ai', 'trigger_workflow', 'rerun_failed', 'daemon_start', 'daemon_stop']);
+        const actionType = allowedActions.has(body.actionType) ? body.actionType : 'custom_approval';
         const created = await createDecisionRequest({
           source: isMobileBridge ? 'android' : (body.source || 'desktop'),
           targetDevice: isMobileBridge ? 'desktop' : (body.targetDevice || 'android'),
-          actionType: body.actionType || 'custom_approval',
+          actionType,
           title: body.title || 'Approval Required',
           message: body.message || '',
           payload: body.payload || {},
